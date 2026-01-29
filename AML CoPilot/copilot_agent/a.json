@@ -1,0 +1,126 @@
+{
+  "items": [
+    {
+      "dom": {
+        "children": [
+          {
+            "dom": {
+              "children": [
+                {
+                  "dom": {
+                    "style": {
+                      "fontSize": "1.25rem",
+                      "fontWeight": "bold"
+                    },
+                    "text": "Alert Summary: CASE-98765"
+                  },
+                  "tag": "h3"
+                },
+                {
+                  "dom": {
+                    "style": {
+                      "color": "#555"
+                    },
+                    "text": "High-risk transaction detected on customer account."
+                  },
+                  "tag": "p"
+                }
+              ],
+              "style": {
+                "padding": "1rem"
+              },
+              "tag": "div"
+            },
+            {
+              "dom": {
+                "children": [
+                  {
+                    "dom": {
+                      "children": [
+                        {
+                          "dom": {
+                            "style": {
+                              "fontSize": "1rem",
+                              "fontWeight": "bold"
+                            },
+                            "text": "Customer ID: CUST-001"
+                          },
+                          "tag": "p"
+                        },
+                        {
+                          "dom": {
+                            "style": {
+                              "fontSize": "1rem",
+                              "fontWeight": "bold"
+                            },
+                            "text": "Risk Level: High"
+                          },
+                          "tag": "p"
+                        }
+                      ],
+                      "style": {
+                        "display": "flex",
+                        "justifyContent": "space-between",
+                        "padding": "0.5rem 1rem"
+                      },
+                      "tag": "div"
+                    },
+                    {
+                      "dom": {
+                        "children": [
+                          {
+                            "dom": {
+                              "style": {
+                                "fontSize": "1rem",
+                                "fontWeight": "bold"
+                              },
+                              "text": "Rule Triggered: R007 - Large Value Transfer"
+                            },
+                            "tag": "p"
+                          },
+                          {
+                            "dom": {
+                              "style": {
+                                "fontSize": "1rem",
+                                "fontWeight": "bold"
+                              },
+                              "text": "Date: 2025-12-22"
+                            },
+                            "tag": "p"
+                          }
+                        ],
+                        "style": {
+                          "display": "flex",
+                          "justifyContent": "space-between",
+                          "padding": "0.5rem 1rem"
+                        },
+                        "tag": "div"
+                      }
+                    ],
+                    "style": {
+                      "backgroundColor": "#f9f9f9",
+                      "borderTop": "1px solid #eee",
+                      "padding": "1rem"
+                    },
+                    "tag": "div"
+                  }
+                ],
+                "kind": "alert_summary",
+                "state": {
+                  "highlight": "danger"
+                }
+              }
+            ],
+            "layout": {
+              "align": "start",
+              "direction": "column",
+              "gap": "md",
+              "maxPerRow": 1,
+              "wrap": false
+            },
+            "schemaVersion": "1.0",
+            "widgetId": "big_cards_template",
+            "widgetType": "big_cards"
+          }
+
+        

@@ -1,0 +1,3758 @@
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\1_create_schema.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
+
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+# ==============================
+# SQL SCHEMA (Full AML/KYC Schema)
+# ==============================
+SCHEMA_SQL = """
+-- ========= DROP OLD TABLES (Reverse order to avoid FK errors) =========
+DROP TABLE IF EXISTS "AuditTrail" CASCADE;
+DROP TABLE IF EXISTS "EntityRegistry" CASCADE;
+DROP TABLE IF EXISTS "ScreeningResult" CASCADE;
+DROP TABLE IF EXISTS "RiskAssessment" CASCADE;
+DROP TABLE IF EXISTS "CaseActivity" CASCADE;
+DROP TABLE IF EXISTS "Case" CASCADE;
+DROP TABLE IF EXISTS "Alert" CASCADE;
+DROP TABLE IF EXISTS "AlertRule" CASCADE;
+DROP TABLE IF EXISTS "Transaction" CASCADE;
+DROP TABLE IF EXISTS "Counterparty" CASCADE;
+DROP TABLE IF EXISTS "Nominee" CASCADE;
+DROP TABLE IF EXISTS "Account" CASCADE;
+DROP TABLE IF EXISTS "CustomerContact" CASCADE;
+DROP TABLE IF EXISTS "CustomerAddress" CASCADE;
+DROP TABLE IF EXISTS "Analyst" CASCADE;
+DROP TABLE IF EXISTS "Branch" CASCADE;
+DROP TABLE IF EXISTS "Customer" CASCADE;
+
+-- ========= DOMAIN TABLES =========
+
+CREATE TABLE "Customer" (
+    "CustomerID" VARCHAR(50) PRIMARY KEY,
+    "Title" VARCHAR(20),
+    "FirstName" VARCHAR(100) NOT NULL,
+    "LastName" VARCHAR(100) NOT NULL,
+    "DOB" DATE,
+    "Nationality" VARCHAR(100),
+    "IDNumber" VARCHAR(100),
+    "IDType" VARCHAR(50),
+    "Occupation" VARCHAR(255),
+    "AnnualIncome" NUMERIC(19, 2),
+    "SourceOfFund" TEXT,
+    "KYCScore" INT,
+    "KYCRating" VARCHAR(20) CHECK ("KYCRating" IN ('Low', 'Medium', 'High', 'Severe')),
+    "KYCStatus" VARCHAR(50),
+    "LastKYCDate" DATE
+);
+
+CREATE TABLE "Branch" (
+    "BranchID" VARCHAR(50) PRIMARY KEY,
+    "BranchName" VARCHAR(255) NOT NULL,
+    "Region" VARCHAR(100),
+    "Country" VARCHAR(100),
+    "Address" VARCHAR(255),
+    "ContactNumber" VARCHAR(50),
+    "Email" VARCHAR(255),
+    "ManagerName" VARCHAR(255),
+    "BranchStatus" VARCHAR(20) DEFAULT 'Active'
+);
+
+CREATE TABLE "Analyst" (
+    "AnalystID" VARCHAR(50) PRIMARY KEY,
+    "Name" VARCHAR(255) NOT NULL,
+    "Email" VARCHAR(255) UNIQUE NOT NULL,
+    "Role" VARCHAR(100),
+    "Department" VARCHAR(100),
+    "BranchID" VARCHAR(50) REFERENCES "Branch"("BranchID"),
+    "AnalystStatus" VARCHAR(20) DEFAULT 'Active',
+    "LastLogin" TIMESTAMPTZ
+);
+
+CREATE TABLE "AlertRule" (
+    "RuleID" VARCHAR(50) PRIMARY KEY,
+    "RuleName" VARCHAR(255) NOT NULL,
+    "Description" TEXT,
+    "Severity" VARCHAR(20) CHECK ("Severity" IN ('Low', 'Medium', 'High')),
+    "Category" VARCHAR(100)
+);
+
+CREATE TABLE "Counterparty" (
+    "CounterpartyID" VARCHAR(50) PRIMARY KEY,
+    "Name" VARCHAR(255),
+    "AccountNumber" VARCHAR(100),
+    "BankName" VARCHAR(255),
+    "BankCountry" VARCHAR(100)
+);
+
+CREATE TABLE "EntityRegistry" (
+    "EntityID" VARCHAR(50) PRIMARY KEY,
+    "EntityName" VARCHAR(255) NOT NULL,
+    "Description" TEXT,
+    "DataDomain" VARCHAR(100),
+    "SensitivityLevel" VARCHAR(50),
+    "IsMasterData" BOOLEAN,
+    "IsTransactional" BOOLEAN
+);
+
+-- ========= CUSTOMER-RELATED TABLES =========
+
+CREATE TABLE "CustomerAddress" (
+    "AddressID" SERIAL PRIMARY KEY,
+    "CustomerID" VARCHAR(50) NOT NULL REFERENCES "Customer"("CustomerID"),
+    "AddressType" VARCHAR(50),
+    "Address" VARCHAR(255),
+    "City" VARCHAR(100),
+    "Country" VARCHAR(100)
+);
+
+CREATE TABLE "CustomerContact" (
+    "ContactID" SERIAL PRIMARY KEY,
+    "CustomerID" VARCHAR(50) NOT NULL REFERENCES "Customer"("CustomerID"),
+    "ContactType" VARCHAR(50),
+    "ContactValue" VARCHAR(255) NOT NULL
+);
+
+CREATE TABLE "Account" (
+    "AccountID" VARCHAR(50) PRIMARY KEY,
+    "CustomerID" VARCHAR(50) NOT NULL REFERENCES "Customer"("CustomerID"),
+    "AccountType" VARCHAR(50),
+    "RelationshipStartDate" DATE,
+    "AccountBalance" NUMERIC(19, 2) NOT NULL DEFAULT 0.00,
+    "Currency" VARCHAR(10) NOT NULL DEFAULT 'USD',
+    "AccountStatus" VARCHAR(20) DEFAULT 'Active',
+    "BranchID" VARCHAR(50) REFERENCES "Branch"("BranchID"),
+    "RelationshipManager" VARCHAR(255)
+);
+
+CREATE TABLE "ScreeningResult" (
+    "ScreeningID" SERIAL PRIMARY KEY,
+    "CustomerID" VARCHAR(50) NOT NULL REFERENCES "Customer"("CustomerID"),
+    "ScreeningType" VARCHAR(50),
+    "ScreeningDate" DATE NOT NULL,
+    "Result" VARCHAR(100),
+    "MatchDetails" TEXT
+);
+
+CREATE TABLE "RiskAssessment" (
+    "AssessmentID" SERIAL PRIMARY KEY,
+    "CustomerID" VARCHAR(50) NOT NULL REFERENCES "Customer"("CustomerID"),
+    "AssessmentDate" DATE NOT NULL,
+    "OverallRiskScore" INT,
+    "RiskCategory" VARCHAR(50),
+    "RiskFactors" TEXT
+);
+
+-- ========= TRANSACTIONAL & ACTIVITY TABLES =========
+
+CREATE TABLE "Nominee" (
+    "NomineeID" SERIAL PRIMARY KEY,
+    "AccountID" VARCHAR(50) NOT NULL REFERENCES "Account"("AccountID"),
+    "NomineeName" VARCHAR(255) NOT NULL,
+    "NomineeRelationship" VARCHAR(100)
+);
+
+CREATE TABLE "Transaction" (
+    "TransactionID" VARCHAR(50) PRIMARY KEY,
+    "OriginatingAccountID" VARCHAR(50) REFERENCES "Account"("AccountID"),
+    "BeneficiaryAccountID" VARCHAR(100),
+    "CounterpartyID" VARCHAR(50) REFERENCES "Counterparty"("CounterpartyID"),
+    "Timestamp" TIMESTAMPTZ NOT NULL,
+    "Amount" NUMERIC(19, 2) NOT NULL,
+    "Currency" VARCHAR(10) NOT NULL,
+    "TransactionType" VARCHAR(50),
+    "Status" VARCHAR(20) DEFAULT 'Completed',
+    "Narrative" TEXT
+);
+
+CREATE TABLE "Alert" (
+    "AlertID" VARCHAR(50) PRIMARY KEY,
+    "CustomerID" VARCHAR(50) NOT NULL REFERENCES "Customer"("CustomerID"),
+    "AccountID" VARCHAR(50) REFERENCES "Account"("AccountID"),
+    "TransactionID" VARCHAR(50) REFERENCES "Transaction"("TransactionID"),
+    "RuleID" VARCHAR(50) REFERENCES "AlertRule"("RuleID"),
+    "AlertTimestamp" TIMESTAMPTZ DEFAULT NOW(),
+    "AlertStatus" VARCHAR(20) DEFAULT 'New' CHECK ("AlertStatus" IN ('New', 'Investigating', 'Closed')),
+    "RiskScore" INT
+);
+
+CREATE TABLE "Case" (
+    "CaseID" VARCHAR(50) PRIMARY KEY,
+    "AlertID" VARCHAR(50) NOT NULL REFERENCES "Alert"("AlertID"),
+    "AnalystID" VARCHAR(50) REFERENCES "Analyst"("AnalystID"),
+    "CaseStatus" VARCHAR(30) NOT NULL CHECK ("CaseStatus" IN ('New', 'In-Progress', 'PendingReview', 'Closed')),
+    "CreationDate" DATE DEFAULT CURRENT_DATE,
+    "SAR_Number" VARCHAR(100)
+);
+
+CREATE TABLE "CaseActivity" (
+    "ActivityID" SERIAL PRIMARY KEY,
+    "CaseID" VARCHAR(50) NOT NULL REFERENCES "Case"("CaseID"),
+    "AnalystID" VARCHAR(50) REFERENCES "Analyst"("AnalystID"),
+    "ActionTimestamp" TIMESTAMPTZ DEFAULT NOW(),
+    "ActionTaken" VARCHAR(255) NOT NULL,
+    "Notes" TEXT
+);
+
+CREATE TABLE "AuditTrail" (
+    "AuditID" SERIAL PRIMARY KEY,
+    "AnalystID" VARCHAR(50) REFERENCES "Analyst"("AnalystID"),
+    "BranchID" VARCHAR(50) REFERENCES "Branch"("BranchID"),
+    "EntityID" VARCHAR(50) REFERENCES "EntityRegistry"("EntityID"),
+    "ActionType" VARCHAR(50) NOT NULL,
+    "ActionTimestamp" TIMESTAMPTZ DEFAULT NOW(),
+    "AccessChannel" VARCHAR(50),
+    "AccessLocation" VARCHAR(100),
+    "Comments" TEXT,
+    "IPAddress" VARCHAR(50),
+    "DeviceInfo" TEXT,
+    "SessionID" VARCHAR(100)
+);
+"""
+
+def create_schema():
+    """Connect to PostgreSQL and create the full schema."""
+    conn = None
+    try:
+        print(f"Connecting to database '{DB_NAME}' on {DB_HOST}...")
+        conn = psycopg2.connect(
+            host=DB_HOST,
+            dbname=DB_NAME,
+            user=DB_USER,
+            password=DB_PASS
+        )
+        with conn.cursor() as cursor:
+            print("Connected. Executing schema SQL...")
+            cursor.execute(SCHEMA_SQL)
+        conn.commit()
+        print("✅ Schema created successfully.")
+    except psycopg2.OperationalError as e:
+        print("❌ Database connection failed.")
+        print("Make sure PostgreSQL is running and credentials are correct.")
+        print(f"Error: {e}")
+    except Exception as e:
+        print("❌ Error executing schema.")
+        print(e)
+    finally:
+        if conn:
+            conn.close()
+            print("Connection closed.")
+
+if __name__ == "__main__":
+    create_schema()
+
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\2_generate_data.py
+================================================================================
+
+import psycopg2
+import os
+import json
+import random
+from faker import Faker
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+fake = Faker()
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def generate_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Starting data generation...")
+            
+            # === 1. HAND-CRAFTED DEMO SCENARIOS ===
+            # These are our "golden" cases for the demo
+            
+            # Scenario 1: The "Structuring" Auto Shop Owner (John Smith)
+            kyc_1 = {"occupation": "Owner, 'Smith's Auto Body'", "source_of_funds": "Business Revenue"}
+            cursor.execute("INSERT INTO customers (customer_id, full_name, date_of_birth, risk_rating, pep_status, onboarding_date, kyc_profile) VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (customer_id) DO NOTHING",
+                           ('C12345', 'John A. Smith', '1985-04-12', 'Medium', False, '2019-03-12', json.dumps(kyc_1)))
+            
+            txns_1 = [
+                ('T-5677', 'C12345', '2025-11-02T11:05:00Z', 'CASH_DEPOSIT', 9500.00, '{"type": "cash"}'),
+                ('T-5678', 'C12345', '2025-11-04T14:22:00Z', 'CASH_DEPOSIT', 9500.00, '{"type": "cash"}'),
+                ('T-5679', 'C12345', '2025-11-06T09:15:00Z', 'CASH_DEPOSIT', 9500.00, '{"type": "cash"}')
+            ]
+            for txn in txns_1: cursor.execute("INSERT INTO transactions (transaction_id, customer_id, timestamp, type, amount, counterparty) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (transaction_id) DO NOTHING", txn)
+            
+            cursor.execute("INSERT INTO alerts (alert_id, case_id, customer_id, status, rule_triggered, summary) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (alert_id) DO NOTHING",
+                           ('ALERT-901B', 'CASE-7502', 'C12345', 'New', 'Cash Structuring', '3 cash deposits ($9.5k x 3)'))
+
+            # Scenario 2: The "False Positive" Tech Employee (Dr. Sarah Chen)
+            kyc_2 = {"occupation": "Software Architect", "source_of_funds": "Salary", "employer": "TechCorp Inc."}
+            cursor.execute("INSERT INTO customers (customer_id, full_name, date_of_birth, risk_rating, pep_status, onboarding_date, kyc_profile) VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (customer_id) DO NOTHING",
+                           ('C67890', 'Dr. Sarah Chen', '1990-07-22', 'Low', False, '2021-11-01', json.dumps(kyc_2)))
+            
+            txns_2 = [
+                ('T-8001', 'C67890', '2025-11-05T15:00:00Z', 'WIRE_IN', 75000.00, '{"name": "TechCorp Inc. Payroll", "type": "payroll"}'),
+                ('T-7950', 'C67890', '2024-11-06T14:00:00Z', 'WIRE_IN', 72000.00, '{"name": "TechCorp Inc. Payroll", "type": "payroll"}')
+            ]
+            for txn in txns_2: cursor.execute("INSERT INTO transactions (transaction_id, customer_id, timestamp, type, amount, counterparty) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (transaction_id) DO NOTHING", txn)
+            
+            cursor.execute("INSERT INTO alerts (alert_id, case_id, customer_id, status, rule_triggered, summary) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (alert_id) DO NOTHING",
+                           ('ALERT-902C', 'CASE-7503', 'C67890', 'New', 'Large Incoming Wire', 'Single incoming wire of $75,000'))
+            
+            cursor.execute("INSERT INTO cases (case_id, customer_id, status, created_at, resolution_summary) VALUES (%s, %s, %s, %s, %s) ON CONFLICT (case_id) DO NOTHING",
+                           ('CASE-6100', 'C67890', 'Closed - False Positive', '2024-11-07', 'Analyst (J. Doe) confirmed $72k wire was annual bonus. Closed.'))
+
+            # Scenario 3: The "High-Risk" Student (Marcus Cole)
+            kyc_3 = {"occupation": "Student", "source_of_funds": "Family Support", "address": "1 University Plz, New York, NY"}
+            cursor.execute("INSERT INTO customers (customer_id, full_name, date_of_birth, risk_rating, pep_status, onboarding_date, kyc_profile) VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (customer_id) DO NOTHING",
+                           ('C55501', 'Marcus Cole', '2004-01-30', 'High', False, '2025-10-15', json.dumps(kyc_3)))
+            
+            txns_3 = [
+                ('T-9000', 'C55501', '2025-10-16T10:00:00Z', 'WIRE_IN', 20000.00, '{"name": "M. Cole Sr.", "type": "family"}'),
+                ('T-9001', 'C55501', '2025-11-06T18:30:00Z', 'WIRE_OUT', 15000.00, '{"name": "S. Petrovic", "bank_name": "Vektor Banka", "country": "LVA"}')
+            ]
+            for txn in txns_3: cursor.execute("INSERT INTO transactions (transaction_id, customer_id, timestamp, type, amount, counterparty) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (transaction_id) DO NOTHING", txn)
+            
+            cursor.execute("INSERT INTO alerts (alert_id, case_id, customer_id, status, rule_triggered, summary) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (alert_id) DO NOTHING",
+                           ('ALERT-903D', 'CASE-7504', 'C55501', 'New', 'High-Risk Jurisdiction Wire', 'Outgoing wire of $15,000 to Latvia (LVA)'))
+
+            print("Hand-crafted scenarios inserted.")
+            
+            # === 2. "NOISE" DATA GENERATION ===
+            print("Generating 1,000 random customers and 50,000 'noise' transactions...")
+            customer_ids = []
+            for i in range(1000):
+                cust_id = f"C-RAND-{random.randint(10000, 99999)}"
+                customer_ids.append(cust_id)
+                kyc_profile = {"occupation": fake.job(), "source_of_funds": "Salary"}
+                cursor.execute("INSERT INTO customers (customer_id, full_name, date_of_birth, risk_rating, pep_status, onboarding_date, kyc_profile) VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (customer_id) DO NOTHING",
+                               (cust_id, fake.name(), fake.date_of_birth(minimum_age=18, maximum_age=80), 'Low', False, fake.date_between(start_date='-10y', end_date='today')
+, json.dumps(kyc_profile)))
+
+            for i in range(50000):
+                tx_id = f"T-RAND-{i}"
+                cust_id = random.choice(customer_ids)
+                ts = fake.date_time_between(start_date="-2y", end_date="now")
+                tx_type = random.choice(['ACH_IN', 'DEBIT_CARD', 'WIRE_OUT', 'CHECK_DEPOSIT'])
+                amount = round(random.uniform(10.0, 5000.0), 2)
+                cp = {"name": fake.company(), "country": fake.country_code()}
+                cursor.execute("INSERT INTO transactions (transaction_id, customer_id, timestamp, type, amount, counterparty) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (transaction_id) DO NOTHING",
+                               (tx_id, cust_id, ts, tx_type, amount, json.dumps(cp)))
+
+            conn.commit()
+            print("Data generation complete.")
+            
+    except psycopg2.Error as e:
+        print(f"An error occurred during data generation: {e}")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    generate_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_behavioral_scenarios.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime, timedelta
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'Behavioral' scenarios...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Analysts, Rules)...")
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A002', 'John Smith', 'john.smith@bank.com', 'Junior Analyst')
+            )
+            # Rules for both scenarios
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R020', 'New Counterparty Review', 'Low-priority review for new, non-obvious counterparties.', 'Low', 'Triage')
+            )
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R021', 'Beneficiary Inconsistent with Profile', 'Payment beneficiary type does not match customer KYC profile.', 'High', 'Anomaly')
+            )
+
+            # === 2. SCENARIO 1: "Unusual Beneficiaries" ===
+            print("--- Inserting 'Unusual Beneficiary' Scenario ---")
+            
+            # Counterparties
+            print("Inserting Counterparties (Staples & Vegas Nightlife)...")
+            counterparties_1 = [
+                ('CP1601', 'Vegas Nightlife Promotions', '888777666', 'Nevada State Bank', 'USA'),
+                ('CP1602', 'Staples Office Supply', '123456789', 'Bank of America', 'USA')
+            ]
+            cp_query = """INSERT INTO "Counterparty" ("CounterpartyID", "Name", "AccountNumber", "BankName", "BankCountry") VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CounterpartyID") DO NOTHING;"""
+            for cp in counterparties_1: cursor.execute(cp_query, cp)
+
+            # Customer (The Charity)
+            print("Inserting Customer 'Children's Joy Foundation' (C37001)...")
+            cust_id_1 = 'C37001'
+            acct_id_1 = 'A37001'
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id_1, 'N/A', "Children's Joy", "Foundation", 'USA', 'Non-Profit Charity', 500000.00, 'Donations', 150, 'Low', 'Clear', '2024-01-01')
+            )
+            cursor.execute("""INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "BranchID") 
+                              VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                           (acct_id_1, cust_id_1, 'Checking', '2024-01-01', 75000.00, 'B001'))
+
+            # Transactions
+            print("Inserting Transactions (Baseline & Anomaly)...")
+            transactions_1 = [
+                ('T-21001', acct_id_1, 'CP1602', '2025-11-01T10:00:00Z', -500.00, 'ACH_OUT', 'Completed', '987654321', 'Office Supplies'),
+                ('T-21002', acct_id_1, 'CP1601', '2025-11-12T14:30:00Z', -25000.00, 'WIRE_OUT', 'Completed', '888777666', 'Event Services')
+            ]
+            txn_query = """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "CounterpartyID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "BeneficiaryAccountID", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            for txn in transactions_1: cursor.execute(txn_query, (txn[0], txn[1], txn[2], txn[3], txn[4], 'USD', txn[5], txn[6], txn[7], txn[8]))
+
+            # Alert & Case
+            print("Inserting Alert (ALERT-925B) and Case (CASE-7526)...")
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                ('ALERT-925B', cust_id_1, acct_id_1, 'T-21002', 'R021', '2025-11-12T14:30:05Z', 'New', 85)
+            )
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                ('CASE-7526', 'ALERT-925B', 'A002', 'New', '2025-11-12')
+            )
+
+
+            # === 3. SCENARIO 2: "Uncooperative Customers" ===
+            print("\n--- Inserting 'Uncooperative Customer' Scenario ---")
+
+            # Counterparty
+            print("Inserting Counterparty (HK Trading)...")
+            counterparties_2 = [('CP1501', 'HK Trading Co', 'HK123456789', 'HSBC Hong Kong', 'HKG')]
+            for cp in counterparties_2: cursor.execute(cp_query, cp)
+
+            # Customer
+            print("Inserting Customer 'Global Trade Solutions' (C36001)...")
+            cust_id_2 = 'C36001'
+            acct_id_2 = 'A36001'
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "Nationality", "Occupation", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id_2, 'N/A', 'Global Trade', 'Solutions', 'USA', 'Logistics', 'Trade Revenue', 600, 'Medium', 'Clear')
+            )
+            cursor.execute("""INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "BranchID") 
+                              VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                           (acct_id_2, cust_id_2, 'Business Checking', '2025-03-01', 120000.00, 'B001'))
+
+            # Transaction
+            print("Inserting Transaction (New Counterparty)...")
+            transactions_2 = [('T-20001', None, 'CP1501', '2025-11-05T10:00:00Z', 40000.00, 'WIRE_IN', 'Completed', acct_id_2, 'Payment INV-302')]
+            for txn in transactions_2: cursor.execute(txn_query, (txn[0], txn[1], txn[2], txn[3], txn[4], 'USD', txn[5], txn[6], txn[7], txn[8]))
+
+            # Alert & Case
+            print("Inserting Alert (ALERT-924A) and Case (CASE-7525)...")
+            alert_id_2 = 'ALERT-924A'
+            case_id_2 = 'CASE-7525'
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                # Note the "Investigating" status
+                (alert_id_2, cust_id_2, acct_id_2, 'T-20001', 'R020', '2025-11-05T10:00:05Z', 'Investigating', 30)
+            )
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                # Note the "In-Progress" status
+                (case_id_2, alert_id_2, 'A002', 'In-Progress', '2025-11-05')
+            )
+            
+            # --- THIS IS THE KEY ---
+            print("Inserting 'CaseActivity' log for the uncooperative customer...")
+            rfi_time = datetime(2025, 11, 5, 14, 0, 0)
+            escalate_time = datetime(2025, 11, 12, 10, 0, 0) # 7 days later
+            
+            case_activities = [
+                (case_id_2, 'A002', rfi_time, 'RFI Sent', 'Sent RFI to customer re: new counterparty HK Trading Co. (CP1501). Awaiting response.'),
+                (case_id_2, 'A002', escalate_time, 'Escalation', 'RFI deadline (7 days) passed. Customer is non-responsive. Escalating for further review.')
+            ]
+            activity_query = """INSERT INTO "CaseActivity" ("CaseID", "AnalystID", "ActionTimestamp", "ActionTaken", "Notes") 
+                                VALUES (%s, %s, %s, %s, %s);"""
+            for activity in case_activities:
+                cursor.execute(activity_query, activity)
+
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'Unusual Beneficiary' and 'Uncooperative Customer' scenarios.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_cross_border_scenario.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'Frequent Cross-Border' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Analyst, Rule, Branch)...")
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A001', 'Jane Doe', 'jane.doe@bank.com', 'Senior Analyst')
+            )
+            cursor.execute("""INSERT INTO "Branch" ("BranchID", "BranchName", "Country") VALUES ('B001', 'Main Branch (NYC)', 'USA') ON CONFLICT ("BranchID") DO NOTHING;""")
+            
+            # This is the new rule we are creating for this scenario
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R013', 'Frequent Cross-Border Tx Inconsistent with KYC', 'Local business with >2 monthly cross-border wires unrelated to profile', 'High', 'Anomaly')
+            )
+
+            # === 2. SCENARIO DATA (The Counterparties) ===
+            print("Inserting Counterparties (Legit Supplier & Suspicious Foreign)...")
+            counterparties = [
+                # The suspicious one
+                ('CP801', 'E-Global Imports', 'EE382200221020145685', 'Eesti Pank', 'EST'),
+                # The legit one
+                ('CP802', 'US Flour & Sugar Supply', '111000089', 'Bank of America', 'USA')
+            ]
+            cp_query = """INSERT INTO "Counterparty" ("CounterpartyID", "Name", "AccountNumber", "BankName", "BankCountry") VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CounterpartyID") DO NOTHING;"""
+            for cp in counterparties:
+                cursor.execute(cp_query, cp)
+
+            # === 3. THE "ACTOR" (The Customer) ===
+            print("Inserting Customer Main Street Bakery (C55001)...")
+            cust_id = 'C55001'
+            acct_id = 'A55001'
+            
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id, 'N/A', 'Main Street', 'Bakery', 'USA', 'Bakery Owner', 120000.00, 'Retail Sales (in-store)', 250, 'Low', 'Clear', '2024-08-01')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                   VALUES (%s, %s, %s, %s, %s);""",
+                (cust_id, 'Primary', '123 Main St', 'New York', 'USA')
+            )
+
+            print(f"Inserting Account ({acct_id})...")
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                (acct_id, cust_id, 'Business Checking', '2024-08-01', 35000.00, 'USD', 'Active', 'B001')
+            )
+
+            # === 4. THE "EVIDENCE" (The Baseline & The Anomaly) ===
+            print("Inserting Transactions (The baseline and the anomaly)...")
+            transactions = [
+                # --- The Baseline "Noise" (Legit supplier payments) ---
+                ('T-13001', acct_id, 'CP802', '2025-10-15T11:00:00Z', -5200.00, 'ACH_OUT', 'Payment for flour'),
+                ('T-13002', acct_id, 'CP802', '2025-11-01T11:00:00Z', -5300.00, 'ACH_OUT', 'Payment for sugar'),
+                
+                # --- The Anomalous Pattern (Weekly wires to Estonia) ---
+                ('T-13003', acct_id, 'CP801', '2025-10-27T09:30:00Z', -7500.00, 'WIRE_OUT', 'Consulting Fee'), # Week 1
+                ('T-13004', acct_id, 'CP801', '2025-11-03T09:32:00Z', -7500.00, 'WIRE_OUT', 'Consulting Fee'), # Week 2
+                ('T-13005', acct_id, 'CP801', '2025-11-10T09:31:00Z', -7500.00, 'WIRE_OUT', 'Consulting Fee')  # Week 3 (Triggers alert)
+            ]
+            
+            txn_query = """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "CounterpartyID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            
+            for txn in transactions:
+                cursor.execute(txn_query, (txn[0], txn[1], txn[2], txn[3], txn[4], 'USD', txn[5], 'Completed', txn[6]))
+
+            # === 5. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-916R) and Case (CASE-7517)...")
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                # The alert is tied to the *last* transaction (T-13005) that established the "frequent" pattern
+                ('ALERT-916R', cust_id, acct_id, 'T-13005', 'R013', '2025-11-10T09:31:05Z', 'New', 85)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                ('CASE-7517', 'ALERT-916R', 'A001', 'New', '2025-11-10')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'Frequent Cross-Border' scenario.")
+            print("Customer 'Main Street Bakery (C55001)' and Alert 'ALERT-916R' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_crypto_mixer_scenario.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'Crypto Mixer' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Analyst, Rule)...")
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role", "Department") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A003', 'System Bot', 'bot@bank.com', 'System', 'Automation')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R019', 'Funds Traced to Crypto Mixer', 'Txn funds were traced to a known anonymizing service (e.g., mixer/tumbler)', 'High', 'Crypto')
+            )
+
+            # === 2. SCENARIO DATA (The Counterparties) ===
+            print("Inserting Counterparties (Funder & Lax Exchange)...")
+            counterparties = [
+                ('CP1401', 'Astra Capital', 'AE450200000088889999001', 'Emirates NBD', 'ARE'),
+                ('CP1402', 'LaxEx Crypto Exchange', 'SC1110000000111122223333', 'LaxEx Custodial', 'SYC')
+            ]
+            cp_query = """INSERT INTO "Counterparty" ("CounterpartyID", "Name", "AccountNumber", "BankName", "BankCountry") VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CounterpartyID") DO NOTHING;"""
+            for cp in counterparties:
+                cursor.execute(cp_query, cp)
+
+            # === 3. THE "ACTOR" (The Customer) ===
+            print("Inserting Customer Alexey Petrov (C35001)...")
+            cust_id = 'C35001'
+            acct_id = 'A35001'
+            
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "DOB", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id, 'Mr.', 'Alexey', 'Petrov', '1995-04-10', 'RUS', 'Tech Consultant', 180000.00, 'Consulting', 810, 'High', 'Clear', '2025-07-15')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                   VALUES (%s, %s, %s, %s, %s);""",
+                (cust_id, 'Primary', '1 Hacker Way', 'Miami', 'USA')
+            )
+
+            print(f"Inserting Account ({acct_id})...")
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                (acct_id, cust_id, 'Checking', '2025-07-15', 5000.00, 'USD', 'Active', 'B001')
+            )
+
+            # === 4. THE "EVIDENCE" (The Transactions) ===
+            # --- THIS SECTION IS NOW CORRECTED ---
+            print("Inserting baseline, funding, and crypto-funding transactions...")
+            
+            # (TransactionID, OriginatingAccountID, CounterpartyID, Timestamp, Amount, Currency, TransactionType, Status, BeneficiaryAccountID, Narrative)
+            transactions = [
+                # 1. Baseline "Noise"
+                ('T-19001', None, None, '2025-11-01T10:00:00Z', 5000.00, 'USD', 'ACH_IN', 'Completed', acct_id, 'Payroll'),
+                # 2. The Funding
+                ('T-19002', None, 'CP1401', '2025-11-10T09:00:00Z', 150000.00, 'USD', 'WIRE_IN', 'Completed', acct_id, 'Investment'),
+                # 3. The "High-Volume" Wires to the Exchange
+                ('T-19003', acct_id, 'CP1402', '2025-11-11T10:00:00Z', -50000.00, 'USD', 'WIRE_OUT', 'Completed', 'SC1110000000111122223333', 'Crypto Purchase 1'),
+                ('T-19004', acct_id, 'CP1402', '2025-11-12T10:00:00Z', -50000.00, 'USD', 'WIRE_OUT', 'Completed', 'SC1110000000111122223333', 'Crypto Purchase 2'),
+                ('T-19005', acct_id, 'CP1402', '2025-11-13T10:00:00Z', -50000.00, 'USD', 'WIRE_OUT', 'Completed', 'SC1110000000111122223333', 'Crypto Purchase 3')
+            ]
+            
+            txn_query = """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "CounterpartyID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "BeneficiaryAccountID", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            
+            # The loop is now simple and correct
+            for txn_tuple in transactions:
+                cursor.execute(txn_query, txn_tuple)
+
+            # === 5. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-923Z) and Case (CASE-7524)...")
+            alert_id = 'ALERT-923Z'
+            case_id = 'CASE-7524'
+            
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                (alert_id, cust_id, acct_id, 'T-19005', 'R019', '2025-11-13T10:00:05Z', 'New', 95)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                (case_id, alert_id, 'A001', 'New', '2025-11-13')
+            )
+            
+            print("Adding automated 'Crypto Tracing' note to CaseActivity...")
+            cursor.execute(
+                """INSERT INTO "CaseActivity" ("CaseID", "AnalystID", "ActionTaken", "Notes") 
+                   VALUES (%s, %s, %s, %s)""",
+                (case_id, 'A003', 'Automated Triage', 'SYSTEM_NOTE: Funds from transactions T-19003, T-19004, T-19005 sent to LaxEx (CP1402) were traced to a high-risk crypto mixing service wallet (0x...deadbeef) on 2025-11-13.')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'Crypto Mixer' scenario.")
+            print("Customer 'Alexey Petrov (C35001)' and Alert 'ALERT-923Z' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_dormant_account_scenario.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'Dormant Account' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Analyst, Rule)...")
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A002', 'John Smith', 'john.smith@bank.com', 'Junior Analyst')
+            )
+            # This is the new rule we are creating for this scenario
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R008', 'Dormant Account Activation', 'Account with no activity for 180+ days has new transaction > $10,000', 'High', 'Anomaly')
+            )
+
+            # === 2. SCENARIO DATA (The Counterparties) ===
+            print("Inserting Counterparties...")
+            counterparties = [
+                ('CP401', 'Phoenix Trading LLC', 'AE450200000033334444555', 'FAB Bank', 'ARE'),
+                ('CP402', 'Global Ventures S.A.', 'PA-90-0100-0000-00-987654321', 'Banco General', 'PAN')
+            ]
+            cp_query = """INSERT INTO "Counterparty" ("CounterpartyID", "Name", "AccountNumber", "BankName", "BankCountry") VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CounterpartyID") DO NOTHING;"""
+            for cp in counterparties:
+                cursor.execute(cp_query, cp)
+
+            # === 3. THE "ACTOR" (The Customer) ===
+            print("Inserting Customer David Chen (C10101)...")
+            cust_id = 'C10101'
+            acct_id = 'A10101'
+            
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "DOB", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id, 'Mr.', 'David', 'Chen', '1988-02-25', 'USA', 'Librarian', 50000.00, 'Salary', 180, 'Low', 'Clear', '2020-01-15')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                   VALUES (%s, %s, %s, %s, %s);""",
+                (cust_id, 'Primary', '789 Book St', 'New York', 'USA')
+            )
+
+            print(f"Inserting Account ({acct_id})...")
+            # Note the 2020 start date and the final balance of $300 ($100 start + $80k - $79.8k)
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                (acct_id, cust_id, 'Savings', '2020-01-15', 300.00, 'USD', 'Active', 'B001')
+            )
+            # We explicitly add NO past transactions to make it dormant.
+
+            # === 4. THE "EVIDENCE" (The Sudden Transactions) ===
+            print("Inserting the sudden burst of transactions...")
+            transactions = [
+                # INBOUND WIRE
+                ('T-70001', None, 'CP401', '2025-11-12T09:00:00Z', 80000.00, 'USD', 'WIRE_IN', 'Completed', acct_id, 'Payment'),
+                # OUTBOUND WIRE (5.5 hours later)
+                ('T-70002', acct_id, 'CP402', '2025-11-12T14:30:00Z', -79800.00, 'USD', 'WIRE_OUT', 'Completed', 'PA-90-0100-0000-00-987654321', 'Service fee')
+            ]
+            
+            txn_query = """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "CounterpartyID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "BeneficiaryAccountID", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            
+            for txn in transactions:
+                amount = txn[4]
+                if amount > 0: # Inbound
+                    originating_acct = txn[1]
+                    beneficiary_acct = txn[8]
+                else: # Outbound
+                    originating_acct = txn[1]
+                    beneficiary_acct = txn[8]
+                
+                cursor.execute(txn_query, (txn[0], originating_acct, txn[2], txn[3], txn[4], txn[5], txn[6], txn[7], beneficiary_acct, txn[9]))
+
+            # === 5. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-911L) and Case (CASE-7512)...")
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                # The alert triggers on the first transaction (T-70001) that "wakes up" the account
+                ('ALERT-911L', cust_id, acct_id, 'T-70001', 'R008', '2025-11-12T09:00:10Z', 'New', 92)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                ('CASE-7512', 'ALERT-911L', 'A002', 'New', '2025-11-12')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'Dormant Account' scenario.")
+            print("Customer 'David Chen (C10101)' and Alert 'ALERT-911L' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_inconsistent_txn_scenario.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'Inconsistent Transaction' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Analyst, Rule)...")
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A002', 'John Smith', 'john.smith@bank.com', 'Junior Analyst')
+            )
+            # This is the new rule we are creating for this scenario
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R007', 'Activity Inconsistent with KYC', 'Txn deviates >500% from avg or is inconsistent with Source of Fund.', 'High', 'Anomaly')
+            )
+
+            # === 2. SCENARIO DATA (The Counterparty) ===
+            print("Inserting Counterparty (The Employer)...")
+            counterparties = [
+                ('CP301', 'DesignCo LLC Payroll', '123456789', 'Bank of America', 'USA')
+            ]
+            cp_query = """INSERT INTO "Counterparty" ("CounterpartyID", "Name", "AccountNumber", "BankName", "BankCountry") VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CounterpartyID") DO NOTHING;"""
+            for cp in counterparties:
+                cursor.execute(cp_query, cp)
+
+            # === 3. THE "ACTOR" (The Customer) ===
+            print("Inserting Customer Cynthia Miller (C50001)...")
+            cust_id = 'C50001'
+            acct_id = 'A50001'
+            
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "DOB", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id, 'Ms.', 'Cynthia', 'Miller', '1990-06-15', 'USA', 'Graphic Designer', 90000.00, 'Salary', 110, 'Low', 'Clear', '2025-04-10')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                   VALUES (%s, %s, %s, %s, %s);""",
+                (cust_id, 'Primary', '246 Design St', 'Brooklyn', 'USA')
+            )
+
+            print(f"Inserting Account ({acct_id})...")
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                (acct_id, cust_id, 'Checking', '2025-04-10', 82000.00, 'USD', 'Active', 'B001')
+            )
+
+            # === 4. THE "EVIDENCE" (The Baseline & The Anomaly) ===
+            print("Inserting Transactions (The baseline and the anomaly)...")
+            transactions = [
+                # --- The Baseline "Noise" ---
+                # September
+                ('T-40001', None, 'CP301', '2025-09-01T09:00:00Z', 7500.00, 'USD', 'ACH_IN', 'Completed', acct_id, 'Salary'),
+                ('T-40002', acct_id, None, '2025-09-02T10:00:00Z', -2000.00, 'USD', 'ACH_OUT', 'Completed', '987654321', 'Rent Payment'),
+                # October
+                ('T-40003', None, 'CP301', '2025-10-01T09:00:00Z', 7500.00, 'USD', 'ACH_IN', 'Completed', acct_id, 'Salary'),
+                ('T-40004', acct_id, None, '2025-10-02T10:00:00Z', -2000.00, 'USD', 'ACH_OUT', 'Completed', '987654321', 'Rent Payment'),
+                
+                # --- The Anomaly ---
+                ('T-40005', acct_id, None, '2025-11-11T16:45:00Z', 75000.00, 'USD', 'CASH_DEPOSIT', 'Completed', None, 'Cash Deposit @ B001')
+            ]
+            
+            txn_query = """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "CounterpartyID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "BeneficiaryAccountID", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            
+            for txn in transactions:
+                amount = txn[4]
+                if amount > 0: # Inbound
+                    originating_acct = txn[1]
+                    beneficiary_acct = txn[8]
+                else: # Outbound
+                    originating_acct = txn[1]
+                    beneficiary_acct = txn[8]
+                
+                cursor.execute(txn_query, (txn[0], originating_acct, txn[2], txn[3], txn[4], txn[5], txn[6], txn[7], beneficiary_acct, txn[9]))
+
+            # === 5. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-908I) and Case (CASE-7509)...")
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                # The alert is triggered by the cash deposit (T-40005)
+                ('ALERT-908I', cust_id, acct_id, 'T-40005', 'R007', '2025-11-11T16:45:10Z', 'New', 80)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                ('CASE-7509', 'ALERT-908I', 'A002', 'New', '2025-11-12')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'Inconsistent Transaction' scenario.")
+            print("Customer 'Cynthia Miller (C50001)' and Alert 'ALERT-908I' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_large_cash_scenario.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'Large Inconsistent Cash Transaction' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Analyst, Rule, Branch)...")
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A001', 'Jane Doe', 'jane.doe@bank.com', 'Senior Analyst')
+            )
+            cursor.execute("""INSERT INTO "Branch" ("BranchID", "BranchName", "Country") VALUES ('B003', 'SF Branch', 'USA') ON CONFLICT ("BranchID") DO NOTHING;""")
+            
+            # This is the new rule we are creating for this scenario
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R010', 'Large Cash Tx Inconsistent with KYC', 'Large cash txn not aligned with customer profile/industry', 'High', 'Anomaly')
+            )
+
+            # === 2. SCENARIO DATA (The Counterparty) ===
+            print("Inserting Counterparty (The Client)...")
+            counterparties = [
+                ('CP601', 'TechCorp Services', '98765-001', 'Bank of America', 'USA')
+            ]
+            cp_query = """INSERT INTO "Counterparty" ("CounterpartyID", "Name", "AccountNumber", "BankName", "BankCountry") VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CounterpartyID") DO NOTHING;"""
+            for cp in counterparties:
+                cursor.execute(cp_query, cp)
+
+            # === 3. THE "ACTOR" (The Customer) ===
+            print("Inserting Customer Innovate Solutions LLC (C22001)...")
+            cust_id = 'C22001'
+            acct_id = 'A22001'
+            
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id, 'N/A', 'Innovate', 'Solutions LLC', 'USA', 'Software Development', 3000000.00, 'Consulting Fees (Wires)', 480, 'Medium', 'Clear', '2025-01-20')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                   VALUES (%s, %s, %s, %s, %s);""",
+                (cust_id, 'Primary', '123 Tech Park', 'San Francisco', 'USA')
+            )
+
+            print(f"Inserting Account ({acct_id})...")
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                (acct_id, cust_id, 'Business Checking', '2025-01-20', 185000.00, 'USD', 'Active', 'B003')
+            )
+
+            # === 4. THE "EVIDENCE" (The Baseline & The Anomaly) ===
+            print("Inserting Transactions (The baseline and the anomaly)...")
+            transactions = [
+                # --- The Baseline "Noise" ---
+                # (Legit Wire IN from client)
+                ('T-90001', None, 'CP601', '2025-11-05T10:00:00Z', 120000.00, 'USD', 'WIRE_IN', 'Completed', acct_id, 'Payment INV-987'),
+                # (Legit Wire OUT for expenses)
+                ('T-90002', acct_id, None, '2025-11-06T11:00:00Z', -15000.00, 'USD', 'WIRE_OUT', 'Completed', '987654-AWS', 'Cloud Services'),
+                
+                # --- The Anomaly ---
+                ('T-90003', None, None, '2025-11-12T14:00:00Z', 80000.00, 'USD', 'CASH_DEPOSIT', 'Completed', acct_id, 'Cash Deposit @ B003')
+            ]
+            
+            txn_query = """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "CounterpartyID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "BeneficiaryAccountID", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            
+            for txn in transactions:
+                amount = txn[4]
+                if amount > 0: # Inbound
+                    originating_acct = txn[1]
+                    beneficiary_acct = txn[8]
+                else: # Outbound
+                    originating_acct = txn[1]
+                    beneficiary_acct = txn[8]
+                
+                cursor.execute(txn_query, (txn[0], originating_acct, txn[2], txn[3], txn[4], txn[5], txn[6], txn[7], beneficiary_acct, txn[9]))
+
+            # === 5. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-913N) and Case (CASE-7514)...")
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                # The alert is triggered by the cash deposit (T-90003)
+                ('ALERT-913N', cust_id, acct_id, 'T-90003', 'R010', '2025-11-12T14:00:05Z', 'New', 82)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                ('CASE-7514', 'ALERT-913N', 'A001', 'New', '2025-11-12')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'Large Inconsistent Cash Transaction' scenario.")
+            print("Customer 'Innovate Solutions LLC (C22001)' and Alert 'ALERT-913N' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_layering_scenario.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'Complex Corporate Layering' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Analyst, Rule, Branch)...")
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A001', 'Jane Doe', 'jane.doe@bank.com', 'Senior Analyst')
+            )
+            cursor.execute("""INSERT INTO "Branch" ("BranchID", "BranchName", "Country") VALUES ('B001', 'Main Branch (NYC)', 'USA') ON CONFLICT ("BranchID") DO NOTHING;""")
+            
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R017', 'Complex Layering / Pass-Through', 'Funds rapidly pass through multiple related accounts before exiting.', 'High', 'Layering')
+            )
+
+            # === 2. SCENARIO DATA (The Counterparties) ===
+            print("Inserting Counterparties (Inbound & Outbound)...")
+            counterparties = [
+                # Inbound from UAE
+                ('CP1201', 'Emirates Development Fund', 'AE450200000012345678901', 'Emirates NBD', 'ARE'),
+                # Outbound to BVI
+                ('CP1202', 'BVI Horizon Capital', 'VG96VPVG0000012345678901', 'FirstCaribbean Bank', 'VGB')
+            ]
+            cp_query = """INSERT INTO "Counterparty" ("CounterpartyID", "Name", "AccountNumber", "BankName", "BankCountry") VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CounterpartyID") DO NOTHING;"""
+            for cp in counterparties:
+                cursor.execute(cp_query, cp)
+
+            # === 3. THE "ACTORS" (The 3 Shell Companies) ===
+            print("Inserting 3 Shell Customers (Astra, Orion, Phoenix)...")
+            shell_customers = [
+                ('C29001', 'Astra Ventures', 'LLC', 'Investment Holding', 950),
+                ('C29002', 'Orion Holdings', 'SA', 'Investment Holding', 950),
+                ('C29003', 'Phoenix Group', 'Ltd', 'Investment Holding', 950)
+            ]
+            
+            cust_query = """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;"""
+            
+            for cust in shell_customers:
+                cursor.execute(cust_query,
+                    (cust[0], 'N/A', cust[1], cust[2], 'USA', cust[3], 0.00, 'Investments', cust[4], 'High', 'Review Required', '2025-10-01')
+                )
+                # Add the shell company "tells"
+                cursor.execute(
+                    """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                       VALUES (%s, %s, %s, %s, %s);""",
+                    (cust[0], 'Primary', '1209 North Orange St', 'Wilmington', 'USA')
+                )
+
+            # === 4. THE "SETUP" (The Accounts) ===
+            print(f"Inserting 3 accounts for the Shell Companies...")
+            shell_accounts = [
+                ('A29001', 'C29001', 'Business Checking'),
+                ('A29002', 'C29002', 'Business Checking'),
+                ('A29003', 'C29003', 'Business Checking')
+            ]
+            
+            acc_query = """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;"""
+            for acc in shell_accounts:
+                # Balances are 0, they will be updated by txns (in a real system)
+                cursor.execute(acc_query, (acc[0], acc[1], acc[2], '2025-10-01', 0.00, 'USD', 'Active', 'B001'))
+
+            # === 5. THE "EVIDENCE" (The Layering Transactions) ===
+            print("Inserting the 4 layering transactions...")
+            transactions = [
+                # 1. INBOUND from UAE to Astra
+                ('T-17001', None, 'A29001', 'CP1201', '2025-11-10T10:00:00Z', 5000000.00, 'WIRE_IN', 'Investment'),
+                # 2. LAYER 1: Astra to Orion
+                ('T-17002', 'A29001', 'A29002', None, '2025-11-10T15:00:00Z', -4990000.00, 'INTERNAL_TRANSFER', 'Transfer'),
+                # 3. LAYER 2: Orion to Phoenix
+                ('T-17003', 'A29002', 'A29003', None, '2025-11-11T09:30:00Z', -4980000.00, 'INTERNAL_TRANSFER', 'Transfer'),
+                # 4. OUTBOUND from Phoenix to BVI
+                ('T-17004', 'A29003', None, 'CP1202', '2025-11-11T14:00:00Z', -4970000.00, 'WIRE_OUT', 'Capital Distribution')
+            ]
+            
+            txn_query = """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "BeneficiaryAccountID", "CounterpartyID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            
+            for txn in transactions:
+                cursor.execute(txn_query, (txn[0], txn[1], txn[2], txn[3], txn[4], abs(txn[5]), 'USD', txn[6], 'Completed', txn[7]))
+
+            # === 6. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-921X) and Case (CASE-7522)...")
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                # The alert is tied to the final outbound wire (T-17004) from C29003
+                ('ALERT-921X', 'C29003', 'A29003', 'T-17004', 'R017', '2025-11-11T14:00:05Z', 'New', 100)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                ('CASE-7522', 'ALERT-921X', 'A001', 'New', '2025-11-11')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'Complex Corporate Layering' scenario.")
+            print("Customers 'Astra, Orion, Phoenix' and Alert 'ALERT-921X' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_misdescription_scenario.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'Misdescription of Goods (TBML)' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Analyst, Rule, Branch)...")
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A001', 'Jane Doe', 'jane.doe@bank.com', 'Senior Analyst')
+            )
+            cursor.execute("""INSERT INTO "Branch" ("BranchID", "BranchName", "Country") VALUES ('B001', 'Main Branch (NYC)', 'USA') ON CONFLICT ("BranchID") DO NOTHING;""")
+            
+            # This rule is similar to Over-Invoicing but distinct
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R015', 'Misdescription of Goods', 'Txn goods description is inconsistent with customer KYC profile/industry', 'High', 'TBML')
+            )
+
+            # === 2. SCENARIO DATA (The Counterparties) ===
+            print("Inserting Counterparties (Legit & Suspicious)...")
+            counterparties = [
+                # The legit one
+                ('CP1001', 'Global Seafoods Ltd', 'VN580010000012345678901', 'Vietcombank', 'VNM'),
+                # The suspicious one
+                ('CP1002', 'Onyx Electronics Trading', 'AE450200000012345678901', 'Emirates NBD', 'ARE')
+            ]
+            cp_query = """INSERT INTO "Counterparty" ("CounterpartyID", "Name", "AccountNumber", "BankName", "BankCountry") VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CounterpartyID") DO NOTHING;"""
+            for cp in counterparties:
+                cursor.execute(cp_query, cp)
+
+            # === 3. THE "ACTOR" (The Customer) ===
+            print("Inserting Customer Coastal Fish Packers (C25001)...")
+            cust_id = 'C25001'
+            acct_id = 'A25001'
+            
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id, 'N/A', 'Coastal', 'Fish Packers', 'USA', 'Seafood Wholesaler', 4000000.00, 'Trade Revenue', 650, 'Medium', 'Clear', '2025-04-01')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                   VALUES (%s, %s, %s, %s, %s);""",
+                (cust_id, 'Primary', '123 Fish Market Rd', 'Boston', 'USA')
+            )
+
+            print(f"Inserting Account ({acct_id})...")
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                (acct_id, cust_id, 'Business Checking', '2025-04-01', 950000.00, 'USD', 'Active', 'B001')
+            )
+
+            # === 4. THE "EVIDENCE" (The Baseline & The Anomaly) ===
+            print("Inserting Transactions (The baseline and the anomaly)...")
+            transactions = [
+                # --- The Baseline "Noise" (Legit trade) ---
+                ('T-15001', acct_id, 'CP1001', '2025-11-01T10:00:00Z', -50000.00, 'WIRE_OUT', 'VN580010000012345678901', 'Inv #S-456 - Frozen Shrimp'),
+                
+                # --- The Anomaly (Misdescription) ---
+                ('T-15002', acct_id, 'CP1002', '2025-11-12T15:30:00Z', -750000.00, 'WIRE_OUT', 'AE450200000012345678901', "Inv #O-991 - 10,000 units - 'Computer Components'")
+            ]
+            
+            txn_query = """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "CounterpartyID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "BeneficiaryAccountID", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            
+            for txn in transactions:
+                cursor.execute(txn_query, (txn[0], txn[1], txn[2], txn[3], txn[4], 'USD', txn[5], 'Completed', txn[6], txn[7]))
+
+            # === 5. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-919U) and Case (CASE-7520)...")
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                # The alert is triggered by the misdescribed transaction (T-15002)
+                ('ALERT-919U', cust_id, acct_id, 'T-15002', 'R015', '2025-11-12T15:30:05Z', 'New', 90)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                ('CASE-7520', 'ALERT-919U', 'A001', 'New', '2025-11-13')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'Misdescription of Goods (TBML)' scenario.")
+            print("Customer 'Coastal Fish Packers (C25001)' and Alert 'ALERT-919U' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_multi_account_scenario.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'Multiple Accounts (Layering)' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Analyst, Rule)...")
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A001', 'Jane Doe', 'jane.doe@bank.com', 'Senior Analyst')
+            )
+            # This is the new rule we are creating for this scenario
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R012', 'High-Frequency Internal Transfers', 'Customer conducting >3 internal-only transfers in 48h', 'Medium', 'Layering')
+            )
+
+            # === 2. THE "ACTOR" (The Customer) ===
+            print("Inserting Customer Scott Miller (C44001)...")
+            cust_id = 'C44001'
+            
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "DOB", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id, 'Mr.', 'Scott', 'Miller', '1980-12-01', 'USA', 'Self-Employed', 250000.00, 'Personal Investments', 600, 'Medium', 'Clear', '2025-02-15')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                   VALUES (%s, %s, %s, %s, %s);""",
+                (cust_id, 'Primary', '777 Plaza', 'Las Vegas', 'USA')
+            )
+
+            # === 3. THE "SETUP" (The 5 Accounts) ===
+            print(f"Inserting 5 accounts for Customer {cust_id}...")
+            accounts = [
+                ('A40001', cust_id, 'Personal Checking', 5000.00, 'B001'),
+                ('A40002', cust_id, 'Personal Savings', 10000.00, 'B001'),
+                ('A40003', cust_id, 'Business Checking', 2000.00, 'B001'), # Suspicious mix
+                ('A40004', cust_id, 'Personal Checking 2', 5000.00, 'B001'),
+                ('A40005', cust_id, 'Savings 2', 3000.00, 'B001')
+            ]
+            
+            acc_query = """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;"""
+            for acc in accounts:
+                cursor.execute(acc_query, (acc[0], acc[1], acc[2], '2025-02-15', acc[3], 'USD', 'Active', acc[4]))
+
+
+            # === 4. THE "EVIDENCE" (The Internal Transfers) ===
+            print("Inserting internal transfer (layering) transactions...")
+            transactions = [
+                # ID, From_Acct, To_Acct, Timestamp, Amount
+                ('T-12001', 'A40001', 'A40003', '2025-11-12T09:00:00Z', 5000.00),
+                ('T-12002', 'A40003', 'A40002', '2025-11-12T09:15:00Z', 4900.00),
+                ('T-12003', 'A40001', 'A40005', '2025-11-12T14:00:00Z', 2000.00),
+                ('T-12004', 'A40002', 'A40004', '2025-11-13T10:00:00Z', 3000.00)
+            ]
+            
+            txn_query = """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "BeneficiaryAccountID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            
+            for txn in transactions:
+                # We use the same CustomerID for both, so CounterpartyID is null
+                cursor.execute(txn_query, (txn[0], txn[1], txn[2], txn[3], txn[4], 'USD', 'INTERNAL_TRANSFER', 'Completed', 'Internal Fund Movement'))
+
+            # === 5. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-915Q) and Case (CASE-7516)...")
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                # The alert is tied to the *last* transaction (T-12004) that completed the pattern
+                ('ALERT-915Q', cust_id, 'A40002', 'T-12004', 'R012', '2025-11-13T10:00:05Z', 'New', 70)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                ('CASE-7516', 'ALERT-915Q', 'A001', 'New', '2025-11-13')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'Multiple Accounts (Layering)' scenario.")
+            print("Customer 'Scott Miller (C44001)' and Alert 'ALERT-915Q' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_offshore_scenario.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'Large Offshore Transfer' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Branch, Analyst, Rule)...")
+            cursor.execute(
+                """INSERT INTO "Branch" ("BranchID", "BranchName", "Country") VALUES (%s, %s, %s) ON CONFLICT ("BranchID") DO NOTHING;""",
+                ('B002', 'London Branch', 'GBR')
+            )
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A002', 'John Smith', 'john.smith@bank.com', 'Junior Analyst')
+            )
+            # This is the new rule we are creating for this scenario
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R005', 'Large Transfer to OFC', 'Single transfer > $1M to an Offshore Financial Center (e.g., KY, VG, PA)', 'High', 'Geography Risk')
+            )
+
+            # === 2. SCENARIO DATA (The "Villains" / Counterparties) ===
+            print("Inserting Counterparties (Luxembourg & Cayman Islands)...")
+            counterparties = [
+                ('CP103', 'Chen Wealth Holdings Ltd.', 'LU280010000012345678', 'EuroBank S.A.', 'LUX'),
+                ('CP104', 'Cayman Global Trust', 'KY1110000000111122223333', 'Cayman National Bank', 'CYM')
+            ]
+            cp_query = """INSERT INTO "Counterparty" ("CounterpartyID", "Name", "AccountNumber", "BankName", "BankCountry") VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CounterpartyID") DO NOTHING;"""
+            for cp in counterparties:
+                cursor.execute(cp_query, cp)
+
+            # === 3. THE "ACTOR" (The Customer) ===
+            print("Inserting Customer Richard Chen (C80001)...")
+            cust_id = 'C80001'
+            acct_id = 'A30001'
+            
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "DOB", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id, 'Mr.', 'Richard', 'Chen', '1965-03-10', 'SGP', 'Private Investor', 500000.00, 'Investments', 710, 'High', 'Clear', '2025-01-10')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                   VALUES (%s, %s, %s, %s, %s);""",
+                (cust_id, 'Primary', '10 Marina Bay Sands', 'Singapore', 'SGP')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerContact" ("CustomerID", "ContactType", "ContactValue") 
+                   VALUES (%s, %s, %s);""",
+                (cust_id, 'Email', 'r.chen@chen-holdings.sg')
+            )
+
+            print(f"Inserting Account ({acct_id})...")
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                (acct_id, cust_id, 'Private Wealth Checking', '2025-01-10', 3500000.00, 'USD', 'Active', 'B002')
+            )
+
+            # === 4. THE "EVIDENCE" (The Transactions) ===
+            print("Inserting Transactions (1 to LUX, 1 to CAY)...")
+            transactions = [
+                ('T-20001', acct_id, 'CP103', '2025-10-20T10:00:00Z', 500000.00, 'USD', 'WIRE_OUT', 'Completed', 'LU280010000012345678', 'Investment Capital'),
+                ('T-20002', acct_id, 'CP104', '2025-11-10T16:30:00Z', 2000000.00, 'USD', 'WIRE_OUT', 'Completed', 'KY1110000000111122223333', 'Trust contribution')
+            ]
+            txn_query = """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "CounterpartyID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "BeneficiaryAccountID", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            for txn in transactions:
+                cursor.execute(txn_query, txn)
+
+            # === 5. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-906G) and Case (CASE-7507)...")
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                ('ALERT-906G', cust_id, acct_id, 'T-20002', 'R005', '2025-11-10T16:30:15Z', 'New', 85)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                ('CASE-7507', 'ALERT-906G', 'A002', 'New', '2025-11-11')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'Large Offshore Transfer' scenario.")
+            print("Customer 'Richard Chen (C80001)' and Alert 'ALERT-906G' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+    
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_pep_scenario.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'PEP Transaction' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Analyst, Rule, Branch)...")
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A001', 'Jane Doe', 'jane.doe@bank.com', 'Senior Analyst')
+            )
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role", "Department") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A003', 'System Bot', 'bot@bank.com', 'System', 'Automation')
+            )
+            cursor.execute("""INSERT INTO "Branch" ("BranchID", "BranchName", "Country") VALUES ('B001', 'Main Branch (NYC)', 'USA') ON CONFLICT ("BranchID") DO NOTHING;""")
+            
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R022', 'PEP Transaction Monitoring', 'Non-payroll transaction over $10k for a customer flagged as a PEP', 'High', 'PEP')
+            )
+
+            # === 2. SCENARIO DATA (The Counterparties) ===
+            print("Inserting Counterparties (Legit Gov & Suspicious Corp)...")
+            counterparties = [
+                ('CP1701', 'State Department Payroll', '123456789', 'Federal Reserve', 'USA'),
+                ('CP1702', 'Global Infrastructure Partners', 'AE450200000011223344556', 'FAB Bank', 'ARE')
+            ]
+            cp_query = """INSERT INTO "Counterparty" ("CounterpartyID", "Name", "AccountNumber", "BankName", "BankCountry") VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CounterpartyID") DO NOTHING;"""
+            for cp in counterparties:
+                cursor.execute(cp_query, cp)
+
+            # === 3. THE "ACTORS" (The PEP and his wife) ===
+            print("Inserting Customer Victor Ramirez (PEP) and Sofia Ramirez (Associate)...")
+            cust_id_pep = 'C40001'
+            cust_id_wife = 'C40002'
+            
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "DOB", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id_pep, 'Mr.', 'Victor', 'Ramirez', '1968-05-15', 'VEN', 'Ambassador to UN', 180000.00, 'Government Salary', 990, 'Severe', 'Clear', '2025-08-01')
+            )
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "DOB", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id_wife, 'Mrs.', 'Sofia', 'Ramirez', '1975-10-20', 'VEN', 'Homemaker', 0.00, 'Spousal', 990, 'Severe', 'Clear', '2025-08-01')
+            )
+            
+            print("Logging PEP status in ScreeningResult table...")
+            cursor.execute(
+                """INSERT INTO "ScreeningResult" ("CustomerID", "ScreeningType", "ScreeningDate", "Result", "MatchDetails")
+                   VALUES (%s, %s, %s, %s, %s);""",
+                (cust_id_pep, 'PEP', '2025-08-01', 'Positive Match', 'Victor Ramirez, Ambassador, Government of Venezuela')
+            )
+
+            cursor.execute(
+                """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                   VALUES (%s, %s, %s, %s, %s), (%s, %s, %s, %s, %s);""",
+                (cust_id_pep, 'Primary', '300 E 42nd St', 'New York', 'USA',
+                 cust_id_wife, 'Primary', '300 E 42nd St', 'New York', 'USA')
+            )
+
+            # === 4. THE "ACCOUNTS" ===
+            print("Inserting Accounts (Joint & Personal)...")
+            acct_id_joint = 'A40001'
+            acct_id_wife = 'A40002'
+            
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                (acct_id_joint, cust_id_pep, 'Joint Checking', '2025-08-01', 15000.00, 'USD', 'Active', 'B001')
+            )
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                (acct_id_wife, cust_id_wife, 'Personal Savings', '2025-11-13', 0.00, 'USD', 'Active', 'B001')
+            )
+
+            # === 5. THE "EVIDENCE" (The Transactions) ===
+            # --- THIS SECTION IS NOW CORRECTED ---
+            print("Inserting baseline, suspicious IN, and layering OUT transactions...")
+            
+            # (TransactionID, OriginatingAccountID, CounterpartyID, Timestamp, Amount, Currency, TransactionType, Status, BeneficiaryAccountID, Narrative)
+            transactions = [
+                # 1. Baseline "Noise" (Legit Salary)
+                ('T-22001', None, 'CP1701', '2025-11-01T10:00:00Z', 15000.00, 'USD', 'WIRE_IN', 'Completed', acct_id_joint, 'Salary'),
+                # 2. The Anomaly (Suspicious Wire IN)
+                ('T-22002', None, 'CP1702', '2025-11-12T09:00:00Z', 300000.00, 'USD', 'WIRE_IN', 'Completed', acct_id_joint, 'Consulting Payment'),
+                # 3. The Layering (Internal Transfer)
+                ('T-22003', acct_id_joint, None, '2025-11-13T11:00:00Z', -299000.00, 'USD', 'INTERNAL_TRANSFER', 'Completed', acct_id_wife, 'Transfer to Savings')
+            ]
+            
+            txn_query = """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "CounterpartyID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "BeneficiaryAccountID", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            
+            # The loop is now simple and correct
+            for txn_tuple in transactions:
+                cursor.execute(txn_query, txn_tuple)
+
+            # === 6. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-926C) and Case (CASE-7527)...")
+            alert_id = 'ALERT-926C'
+            case_id = 'CASE-7527'
+            
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                (alert_id, cust_id_pep, acct_id_joint, 'T-22002', 'R022', '2025-11-12T09:00:05Z', 'New', 100)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                (case_id, alert_id, 'A001', 'New', '2025-11-12')
+            )
+            
+            print("Adding automated 'PEP' note to CaseActivity...")
+            cursor.execute(
+                """INSERT INTO "CaseActivity" ("CaseID", "AnalystID", "ActionTaken", "Notes") 
+                   VALUES (%s, %s, %s, %s)""",
+                (case_id, 'A003', 'Automated Triage', 'SYSTEM_NOTE: CUSTOMER (C40001) IS A FLAGGED PEP. ENHANCED DUE DILIGENCE IS REQUIRED.')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'PEP Transaction' scenario.")
+            print("Customer 'Victor Ramirez (C40001)' and Alert 'ALERT-926C' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_rapid_movement_scenario.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'Rapid Movement of Funds' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Analyst, Rule)...")
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A001', 'Jane Doe', 'jane.doe@bank.com', 'Senior Analyst')
+            )
+            # This is the new rule we are creating for this scenario
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R006', 'Rapid Movement of Funds', 'Funds > $10k deposited and withdrawn within 48 hours', 'High', 'Velocity')
+            )
+
+            # === 2. SCENARIO DATA (The "Villains" / Counterparties) ===
+            print("Inserting Counterparties (Inbound Shell Co & Outbound Offshore)...")
+            counterparties = [
+                ('CP201', 'Apex Global Ventures', 'AE450200000011112222333', 'FAB Bank', 'ARE'),
+                ('CP202', 'Eternity Holdings S.A.', 'PA-88-0100-0000-00-123456789', 'Banco General', 'PAN')
+            ]
+            cp_query = """INSERT INTO "Counterparty" ("CounterpartyID", "Name", "AccountNumber", "BankName", "BankCountry") VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CounterpartyID") DO NOTHING;"""
+            for cp in counterparties:
+                cursor.execute(cp_query, cp)
+
+            # === 3. THE "ACTOR" (The Mule Account) ===
+            print("Inserting Customer Kevin Lee (C90123)...")
+            cust_id = 'C90123'
+            acct_id = 'A40001'
+            
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "DOB", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id, 'Mr.', 'Kevin', 'Lee', '2004-08-20', 'USA', 'Student', 0.00, 'Family Support', 550, 'Medium', 'Clear', '2025-09-01')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                   VALUES (%s, %s, %s, %s, %s);""",
+                (cust_id, 'Primary', '100 University Ave', 'New York', 'USA')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerContact" ("CustomerID", "ContactType", "ContactValue") 
+                   VALUES (%s, %s, %s);""",
+                (cust_id, 'Email', 'k.lee.student@nyu.edu')
+            )
+
+            print(f"Inserting Account ({acct_id})...")
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                (acct_id, cust_id, 'Checking', '2025-09-01', 500.00, 'USD', 'Active', 'B001')
+            )
+
+            # === 4. THE "EVIDENCE" (The Transactions) ===
+            print("Inserting Transactions (Legit noise, then the rapid movement)...")
+            transactions = [
+                # Legit "Noise" Transactions
+                ('T-30001', None, None, '2025-10-01T10:00:00Z', 1000.00, 'USD', 'ACH_IN', 'Completed', acct_id, 'Family Support'),
+                ('T-30002', acct_id, None, '2025-10-03T13:00:00Z', -50.00, 'USD', 'DEBIT_CARD', 'Completed', None, 'University Bookstore'),
+                
+                # The "Rapid Movement" Transactions
+                # INBOUND WIRE
+                ('T-30003', None, 'CP201', '2025-11-11T09:00:00Z', 150000.00, 'USD', 'WIRE_IN', 'Completed', acct_id, 'Investment'),
+                # OUTBOUND WIRE (90 minutes later)
+                ('T-30004', acct_id, 'CP202', '2025-11-11T10:30:00Z', -149850.00, 'USD', 'WIRE_OUT', 'Completed', 'PA-88-0100-0000-00-123456789', 'Payment')
+            ]
+            txn_query = """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "CounterpartyID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "BeneficiaryAccountID", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            for txn in transactions:
+                # Adjust for inbound (Amount > 0) vs outbound (Amount < 0)
+                amount = txn[4]
+                if amount > 0: # Inbound
+                    originating_acct = txn[1]
+                    beneficiary_acct = txn[8]
+                else: # Outbound
+                    originating_acct = txn[1]
+                    beneficiary_acct = txn[8]
+                    
+                cursor.execute(txn_query, (txn[0], originating_acct, txn[2], txn[3], txn[4], txn[5], txn[6], txn[7], beneficiary_acct, txn[9]))
+
+            # === 5. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-907H) and Case (CASE-7508)...")
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                # The alert is triggered by the outbound transaction (T-30004) which completes the pattern
+                ('ALERT-907H', cust_id, acct_id, 'T-30004', 'R006', '2025-11-11T10:30:10Z', 'New', 90)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                ('CASE-7508', 'ALERT-907H', 'A001', 'New', '2025-11-11')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'Rapid Movement of Funds' (Mule) scenario.")
+            print("Customer 'Kevin Lee (C90123)' and Alert 'ALERT-907H' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_real_estate_scenario.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'Unusual Real Estate' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Analyst, Rule, Branch)...")
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A001', 'Jane Doe', 'jane.doe@bank.com', 'Senior Analyst')
+            )
+            cursor.execute("""INSERT INTO "Branch" ("BranchID", "BranchName", "Country") VALUES ('B001', 'Main Branch (NYC)', 'USA') ON CONFLICT ("BranchID") DO NOTHING;""")
+            
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R018', 'Suspicious Real Estate Activity', 'High-risk entity (shell) + large pass-through for real estate purchase', 'High', 'Typology')
+            )
+
+            # === 2. SCENARIO DATA (The Counterparties) ===
+            print("Inserting Counterparties (Offshore Funder & Title Co)...")
+            counterparties = [
+                ('CP1301', 'Offshore Capital Fund', 'MH123456789', 'Bank of Marshall Islands', 'MHL'),
+                ('CP1302', 'Midtown Title & Escrow', '998877665', 'Bank of America', 'USA')
+            ]
+            cp_query = """INSERT INTO "Counterparty" ("CounterpartyID", "Name", "AccountNumber", "BankName", "BankCountry") VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CounterpartyID") DO NOTHING;"""
+            for cp in counterparties:
+                cursor.execute(cp_query, cp)
+
+            # === 3. THE "ACTOR" (The Shell Company) ===
+            print("Inserting Customer Serpentis Capital LLC (C31001)...")
+            cust_id = 'C31001'
+            acct_id = 'A31001'
+            
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id, 'N/A', 'Serpentis', 'Capital LLC', 'USA', 'Real Estate Holding', 1000.00, 'N/A', 980, 'High', 'Review Required', '2025-11-01')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                   VALUES (%s, %s, %s, %s, %s);""",
+                (cust_id, 'Primary', '1209 North Orange St', 'Wilmington', 'USA')
+            )
+
+            print(f"Inserting Account ({acct_id})...")
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                (acct_id, cust_id, 'Business Checking', '2025-11-01', 5000.00, 'USD', 'Active', 'B001')
+            )
+
+            # === 4. THE "EVIDENCE" (The Pass-Through Transactions) ===
+            # --- THIS SECTION IS NOW CORRECTED ---
+            print("Inserting the funding and purchase transactions...")
+            
+            # The list is structured to be passed directly to the query
+            # (TransactionID, OriginatingAccountID, CounterpartyID, Timestamp, Amount, Currency, TransactionType, Status, BeneficiaryAccountID, Narrative)
+            transactions = [
+                # 1. The Funding from Marshall Islands
+                ('T-18001', None, 'CP1301', '2025-11-10T11:00:00Z', 3000000.00, 'USD', 'WIRE_IN', 'Completed', acct_id, 'Capital Investment'),
+                # 2. The Purchase (2 days later)
+                ('T-18002', acct_id, 'CP1302', '2025-11-12T16:00:00Z', -2995000.00, 'USD', 'WIRE_OUT', 'Completed', '998877665', 'Escrow Payment - Prop 456 Main St')
+            ]
+            
+            txn_query = """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "CounterpartyID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "BeneficiaryAccountID", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            
+            # The loop is now simple and clean
+            for txn_tuple in transactions:
+                cursor.execute(txn_query, txn_tuple)
+
+            # === 5. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-922Y) and Case (CASE-7523)...")
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                ('ALERT-922Y', cust_id, acct_id, 'T-18002', 'R018', '2025-11-12T16:00:05Z', 'New', 99)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                ('CASE-7523', 'ALERT-922Y', 'A001', 'New', '2025-11-12')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'Unusual Real Estate' scenario.")
+            print("Customer 'Serpentis Capital LLC (C31001)' and Alert 'ALERT-922Y' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+    
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_shell_company_scenario.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'Shell Company' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Analyst, Rule, Branch)...")
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A001', 'Jane Doe', 'jane.doe@bank.com', 'Senior Analyst')
+            )
+            cursor.execute("""INSERT INTO "Branch" ("BranchID", "BranchName", "Country") VALUES ('B001', 'Main Branch (NYC)', 'USA') ON CONFLICT ("BranchID") DO NOTHING;""")
+            
+            # --- THIS IS THE CORRECTED LINE ---
+            # Changed "Severe" to "High" to pass the check constraint
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R016', 'Suspected Shell Company Activity', 'High-risk KYC profile + rapid pass-through txns with no business logic', 'High', 'Typology')
+            )
+
+            # === 2. SCENARIO DATA (The Counterparties) ===
+            print("Inserting Counterparties (UAE and Cayman)...")
+            counterparties = [
+                ('CP1101', 'Emirates Future Capital', 'AE450200000012345678901', 'Emirates NBD', 'ARE'),
+                ('CP1102', 'Cayman Equity Fund', 'KY1110000000111122223333', 'Cayman National Bank', 'CYM')
+            ]
+            cp_query = """INSERT INTO "Counterparty" ("CounterpartyID", "Name", "AccountNumber", "BankName", "BankCountry") VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CounterpartyID") DO NOTHING;"""
+            for cp in counterparties:
+                cursor.execute(cp_query, cp)
+
+            # === 3. THE "ACTOR" (The Shell Company) ===
+            print("Inserting Customer Apex Global Holdings LLC (C18001)...")
+            cust_id = 'C18001'
+            acct_id = 'A18001'
+            
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id, 'N/A', 'Apex Global', 'Holdings LLC', 'USA', 'Global Investments', 10000.00, 'Investments', 920, 'High', 'Review Required', '2025-05-20')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                   VALUES (%s, %s, %s, %s, %s);""",
+                (cust_id, 'Primary', '1209 North Orange St', 'Wilmington', 'USA')
+            )
+
+            print(f"Inserting Account ({acct_id})...")
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                (acct_id, cust_id, 'Business Checking', '2025-05-20', 5000.00, 'USD', 'Active', 'B001')
+            )
+
+            # === 4. THE "EVIDENCE" (The Pass-Through Transactions) ===
+            print("Inserting the rapid pass-through transactions...")
+            transactions = [
+                ('T-16001', None, 'CP1101', '2025-11-10T11:00:00Z', 2000000.00, 'USD', 'WIRE_IN', 'Completed', acct_id, 'Investment Capital'),
+                ('T-16002', acct_id, 'CP1102', '2025-11-11T15:30:00Z', -1995000.00, 'USD', 'WIRE_OUT', 'Completed', 'KY1110000000111122223333', 'Fund Transfer')
+            ]
+            
+            txn_query = """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "CounterpartyID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "BeneficiaryAccountID", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            
+            for txn in transactions:
+                amount = txn[4]
+                if amount > 0: # Inbound
+                    originating_acct = txn[1]
+                    beneficiary_acct = txn[8]
+                else: # Outbound
+                    originating_acct = txn[1]
+                    beneficiary_acct = txn[8]
+                
+                cursor.execute(txn_query, (txn[0], originating_acct, txn[2], txn[3], txn[4], txn[5], txn[6], txn[7], beneficiary_acct, txn[9]))
+
+            # === 5. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-920W) and Case (CASE-7521)...")
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                ('ALERT-920W', cust_id, acct_id, 'T-16002', 'R016', '2025-11-11T15:30:05Z', 'New', 98)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                ('CASE-7521', 'ALERT-920W', 'A001', 'New', '2025-11-12')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'Shell Company' scenario.")
+            print("Customer 'Apex Global Holdings LLC (C18001)' and Alert 'ALERT-920W' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_spike_scenario.py
+================================================================================
+
+import psycopg2
+import os
+import random
+from faker import Faker
+from dotenv import load_dotenv
+from datetime import datetime, timedelta
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+fake = Faker()
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'Transaction Volume Spike' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Analyst, Rule)...")
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A001', 'Jane Doe', 'jane.doe@bank.com', 'Senior Analyst')
+            )
+            # This is the new rule we are creating for this scenario
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R009', 'Transaction Volume Spike', 'Txn count > 300% of 30-day avg', 'Medium', 'Velocity')
+            )
+
+            # === 2. SCENARIO DATA (The Counterparty) ===
+            print("Inserting Counterparty (Food Supplier)...")
+            counterparties = [
+                ('CP501', 'Main Street Food Supply', '987654321', 'Chase Bank', 'USA')
+            ]
+            cp_query = """INSERT INTO "Counterparty" ("CounterpartyID", "Name", "AccountNumber", "BankName", "BankCountry") VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CounterpartyID") DO NOTHING;"""
+            for cp in counterparties:
+                cursor.execute(cp_query, cp)
+
+            # === 3. THE "ACTOR" (The Customer) ===
+            print("Inserting Customer Bella's Bistro (C88001)...")
+            cust_id = 'C88001'
+            acct_id = 'A80001'
+            
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id, 'N/A', "Bella's", "Bistro", 'USA', 'Restaurant', 300000.00, 'Business Revenue', 450, 'Medium', 'Clear', '2025-03-15')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                   VALUES (%s, %s, %s, %s, %s);""",
+                (cust_id, 'Primary', '789 Pasta Ln', 'New York', 'USA')
+            )
+
+            print(f"Inserting Account ({acct_id})...")
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                (acct_id, cust_id, 'Business Checking', '2025-03-15', 24500.00, 'USD', 'Active', 'B001')
+            )
+
+            # === 4. THE "EVIDENCE" (The Baseline & The Spike) ===
+            print("Inserting baseline 'noise' transactions...")
+            baseline_txns = [
+                ('T-80001', acct_id, 'CP501', '2025-09-05T09:00:00Z', -3500.00, 'Food Supplier Payment'),
+                ('T-80002', acct_id, 'CP501', '2025-10-05T09:00:00Z', -3700.00, 'Food Supplier Payment'),
+                ('T-80003', acct_id, None, '2025-10-10T09:00:00Z', -4000.00, 'Rent Payment'),
+                ('T-80004', acct_id, 'CP501', '2025-11-05T09:00:00Z', -3600.00, 'Food Supplier Payment')
+            ]
+            
+            txn_query_out = """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "CounterpartyID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            for txn in baseline_txns:
+                cursor.execute(txn_query_out, (txn[0], txn[1], txn[2], txn[3], txn[4], 'USD', 'ACH_OUT', 'Completed', txn[5]))
+
+            # --- The Spike ---
+            print(f"Inserting 200 'spike' transactions for {datetime.now().date()}...")
+            spike_txns = []
+            for i in range(200):
+                spike_id = f"T-SPIKE-8{i:03d}"
+                amount = round(random.uniform(50.0, 150.0), 2)
+                timestamp = datetime(2025, 11, 12, 9, 0, 0) + timedelta(minutes=i*2)
+                spike_txns.append((spike_id, acct_id, timestamp, amount, "Web Payment"))
+            
+            txn_query_in = """INSERT INTO "Transaction" ("TransactionID", "BeneficiaryAccountID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            for txn in spike_txns:
+                cursor.execute(txn_query_in, (txn[0], txn[1], txn[2], txn[3], 'USD', 'ACH_IN', 'Completed', txn[4]))
+
+            # === 5. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-912M) and Case (CASE-7513)...")
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                # The alert is tied to the *last* transaction (T-SPIKE-8199) that completed the pattern
+                ('ALERT-912M', cust_id, acct_id, 'T-SPIKE-8199', 'R009', '2025-11-12T15:38:00Z', 'New', 75)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                ('CASE-7513', 'ALERT-912M', 'A001', 'New', '2025-11-12')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'Transaction Volume Spike' scenario.")
+            print("Customer 'Bella's Bistro (C88001)' and Alert 'ALERT-912M' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_structured_withdrawal_scenario.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'Structured Withdrawal' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Branches, Analyst, Rule)...")
+            cursor.execute("""INSERT INTO "Branch" ("BranchID", "BranchName", "Country") VALUES ('B001', 'Main Branch (NYC)', 'USA') ON CONFLICT ("BranchID") DO NOTHING;""")
+            cursor.execute("""INSERT INTO "Branch" ("BranchID", "BranchName", "Country") VALUES ('B003', 'SF Branch', 'USA') ON CONFLICT ("BranchID") DO NOTHING;""")
+            
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A001', 'Jane Doe', 'jane.doe@bank.com', 'Senior Analyst')
+            )
+            # This uses the same rule as structuring deposits
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R001', 'Cash Structuring', 'Multiple cash txns below reporting threshold', 'High', 'Structuring')
+            )
+
+            # === 2. THE "ACTOR" (The Customer) ===
+            print("Inserting Customer Apex Logistics (C70001)...")
+            cust_id = 'C70001'
+            acct_id = 'A70001'
+            
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "DOB", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id, 'N/A', 'Apex', 'Logistics', None, 'USA', 'Logistics Services', 500000.00, 'Business Revenue', 600, 'Medium', 'Clear', '2025-07-01')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                   VALUES (%s, %s, %s, %s, %s);""",
+                (cust_id, 'Primary', '123 Industrial Way', 'Newark', 'USA')
+            )
+
+            print(f"Inserting Account ({acct_id})...")
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                (acct_id, cust_id, 'Business Checking', '2025-07-01', 75000.00, 'USD', 'Active', 'B001')
+            )
+
+            # === 3. THE "EVIDENCE" (The Structuring Withdrawals) ===
+            print("Inserting the 3 structured cash withdrawals...")
+            # Note the negative amounts
+            transactions = [
+                ('T-60001', acct_id, '2025-11-08T11:00:00Z', -9000.00, 'B001'),
+                ('T-60002', acct_id, '2025-11-09T15:30:00Z', -9500.00, 'B003'),
+                ('T-60003', acct_id, '2025-11-10T10:00:00Z', -9000.00, 'B001')
+            ]
+            
+            for txn in transactions:
+                narrative = f"Cash Withdrawal at Branch {txn[4]}"
+                cursor.execute(
+                    """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "Narrative") 
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;""",
+                    (txn[0], txn[1], txn[2], txn[3], 'USD', 'CASH_WITHDRAWAL', 'Completed', narrative)
+                )
+
+            # === 4. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-910K) and Case (CASE-7511)...")
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                # The alert is tied to the *last* transaction (T-60003) that completed the pattern
+                ('ALERT-910K', cust_id, acct_id, 'T-60003', 'R001', '2025-11-10T10:00:05Z', 'New', 85)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                ('CASE-7511', 'ALERT-910K', 'A001', 'New', '2025-11-10')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'Structured Withdrawal' scenario.")
+            print("Customer 'Apex Logistics (C70001)' and Alert 'ALERT-910K' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_structuring_scenario.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'Structuring (Smurfing)' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Branches, Analyst, Rule)...")
+            cursor.execute("""INSERT INTO "Branch" ("BranchID", "BranchName", "Country") VALUES ('B001', 'Main Branch (NYC)', 'USA') ON CONFLICT ("BranchID") DO NOTHING;""")
+            cursor.execute("""INSERT INTO "Branch" ("BranchID", "BranchName", "Country") VALUES ('B002', 'London Branch', 'GBR') ON CONFLICT ("BranchID") DO NOTHING;""")
+            cursor.execute("""INSERT INTO "Branch" ("BranchID", "BranchName", "Country") VALUES ('B003', 'SF Branch', 'USA') ON CONFLICT ("BranchID") DO NOTHING;""")
+            
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A001', 'Jane Doe', 'jane.doe@bank.com', 'Senior Analyst')
+            )
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R001', 'Cash Structuring', 'Multiple cash deposits below reporting threshold', 'High', 'Structuring')
+            )
+
+            # === 2. THE "ACTOR" (The Customer) ===
+            print("Inserting Customer Maria Gomez (C60001)...")
+            cust_id = 'C60001'
+            acct_id = 'A60001'
+            
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "DOB", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id, 'Ms.', 'Maria', 'Gomez', '1982-09-01', 'USA', 'Owner, "Gomez Nails"', 80000.00, 'Business Revenue', 580, 'Medium', 'Clear', '2025-02-01')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                   VALUES (%s, %s, %s, %s, %s);""",
+                (cust_id, 'Primary', '456 Main St', 'Queens', 'USA')
+            )
+
+            print(f"Inserting Account ({acct_id})...")
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                (acct_id, cust_id, 'Business Checking', '2025-02-01', 42000.00, 'USD', 'Active', 'B001')
+            )
+
+            # === 3. THE "EVIDENCE" (The Structuring Transactions) ===
+            print("Inserting the 4 structuring cash deposits...")
+            transactions = [
+                ('T-50001', acct_id, '2025-11-09T14:30:00Z', 9500.00, 'B001'), # B001
+                ('T-50002', acct_id, '2025-11-10T10:15:00Z', 9800.00, 'B003'), # B003
+                ('T-50003', acct_id, '2025-11-10T15:00:00Z', 9200.00, 'B001'), # B001 again
+                ('T-50004', acct_id, '2025-11-11T11:00:00Z', 9500.00, 'B002')  # B002
+            ]
+            
+            for txn in transactions:
+                narrative = f"Cash Deposit at Branch {txn[4]}"
+                # OriginatingAccountID is null for a cash deposit, Beneficiary is our account
+                
+                # --- THIS IS THE CORRECTED LINE ---
+                cursor.execute(
+                    """INSERT INTO "Transaction" ("TransactionID", "BeneficiaryAccountID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "Narrative") 
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;""",
+                    (txn[0], txn[1], txn[2], txn[3], 'USD', 'CASH_DEPOSIT', 'Completed', narrative)
+                )
+
+            # === 4. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-909J) and Case (CASE-7510)...")
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                ('ALERT-909J', cust_id, acct_id, 'T-50004', 'R001', '2025-11-11T11:00:05Z', 'New', 88)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                ('CASE-7510', 'ALERT-909J', 'A001', 'New', '2025-11-11')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'Structuring (Smurfing)' scenario.")
+            print("Customer 'Maria Gomez (C60001)' and Alert 'ALERT-909J' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_tbml_scenario.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'Over-Invoicing (TBML)' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Analyst, Rule, Branch)...")
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A001', 'Jane Doe', 'jane.doe@bank.com', 'Senior Analyst')
+            )
+            cursor.execute("""INSERT INTO "Branch" ("BranchID", "BranchName", "Country") VALUES ('B001', 'Main Branch (NYC)', 'USA') ON CONFLICT ("BranchID") DO NOTHING;""")
+            
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R014', 'Potential TBML Activity', 'Txn inconsistent with market value or goods type (Over/Under Invoicing)', 'High', 'TBML')
+            )
+
+            # === 2. SCENARIO DATA (The Counterparties) ===
+            print("Inserting Counterparties (Legit & Suspicious)...")
+            counterparties = [
+                ('CP901', 'Antwerp Diamonds BV', 'BE68539007547034', 'KBC Bank', 'BEL'),
+                ('CP902', 'Generic Tech Supplies Ltd', 'CY17002001280000001200527600', 'Bank of Cyprus', 'CYP')
+            ]
+            
+            # --- THIS IS THE FIRST CORRECTED LINE ---
+            cp_query = """INSERT INTO "Counterparty" ("CounterpartyID", "Name", "AccountNumber", "BankName", "BankCountry") VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CounterpartyID") DO NOTHING;"""
+            for cp in counterparties:
+                cursor.execute(cp_query, cp)
+
+            # === 3. THE "ACTOR" (The Customer) ===
+            print("Inserting Customer Diamond Imports Inc (C19001)...")
+            cust_id = 'C19001'
+            acct_id = 'A19001'
+            
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id, 'N/A', 'Diamond Imports', 'Inc.', 'USA', 'Diamond Importer', 5000000.00, 'Trade Finance', 880, 'High', 'Clear', '2025-06-01')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                   VALUES (%s, %s, %s, %s, %s);""",
+                (cust_id, 'Primary', '47 W 47th St', 'New York', 'USA')
+            )
+
+            print(f"Inserting Account ({acct_id})...")
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                (acct_id, cust_id, 'Business Checking', '2025-06-01', 1200000.00, 'USD', 'Active', 'B001')
+            )
+
+            # === 4. THE "EVIDENCE" (The Baseline & The Anomaly) ===
+            print("Inserting Transactions (The baseline and the anomaly)...")
+            transactions = [
+                ('T-14001', acct_id, 'CP901', '2025-11-05T14:00:00Z', -200000.00, 'WIRE_OUT', 'BE68539007547034', 'Inv #D-123 - Raw Diamonds'),
+                ('T-14002', acct_id, 'CP902', '2025-11-12T10:15:00Z', -500000.00, 'WIRE_OUT', 'CY17002001280000001200527600', 'Inv #GT-987 - 100x Microchips')
+            ]
+            
+            # --- THIS IS THE SECOND CORRECTED LINE ---
+            txn_query = """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "CounterpartyID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "BeneficiaryAccountID", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            
+            for txn in transactions:
+                cursor.execute(txn_query, (txn[0], txn[1], txn[2], txn[3], txn[4], 'USD', txn[5], 'Completed', txn[6], txn[7]))
+
+            # === 5. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-917S) and Case (CASE-7518)...")
+            
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore")
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                ('ALERT-917S', cust_id, acct_id, 'T-14002', 'R014', '2025-11-12T10:15:10Z', 'New', 95)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                ('CASE-7518', 'ALERT-917S', 'A001', 'New', '2025-11-12')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'Over-Invoicing (TBML)' scenario.")
+            print("Customer 'Diamond Imports Inc (C19001)' and Alert 'ALERT-917S' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\add_unusual_transfer_scenario.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'Unusually High Transfer' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            print("Inserting/Verifying Domain Data (Analyst, Rule, Branch)...")
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A002', 'John Smith', 'john.smith@bank.com', 'Junior Analyst')
+            )
+            cursor.execute("""INSERT INTO "Branch" ("BranchID", "BranchName", "Country") VALUES ('B001', 'Main Branch (NYC)', 'USA') ON CONFLICT ("BranchID") DO NOTHING;""")
+            
+            # This is the new rule we are creating for this scenario
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity", "Category") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R011', 'Unusually Large Transfer', 'Single txn > 200% of stated annual income or avg monthly throughput.', 'High', 'Anomaly')
+            )
+
+            # === 2. SCENARIO DATA (The Counterparty) ===
+            print("Inserting Counterparty (Global Art Holdings)...")
+            counterparties = [
+                ('CP701', 'Global Art Holdings', 'CH9300762011623852957', 'Credit Suisse', 'CHE')
+            ]
+            cp_query = """INSERT INTO "Counterparty" ("CounterpartyID", "Name", "AccountNumber", "BankName", "BankCountry") VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CounterpartyID") DO NOTHING;"""
+            for cp in counterparties:
+                cursor.execute(cp_query, cp)
+
+            # === 3. THE "ACTOR" (The Customer) ===
+            print("Inserting Customer The Corner Bookstore (C33001)...")
+            cust_id = 'C33001'
+            acct_id = 'A33001'
+            
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id, 'N/A', 'The Corner', 'Bookstore', 'USA', 'Bookstore Owner', 150000.00, 'Retail Sales', 210, 'Low', 'Clear', '2022-10-30')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                   VALUES (%s, %s, %s, %s, %s);""",
+                (cust_id, 'Primary', '123 Reading Rd', 'New York', 'USA')
+            )
+
+            print(f"Inserting Account ({acct_id})...")
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                (acct_id, cust_id, 'Business Checking', '2022-10-30', 25000.00, 'USD', 'Active', 'B001')
+            )
+
+            # === 4. THE "EVIDENCE" (The Baseline & The Anomaly) ===
+            print("Inserting Transactions (The baseline and the anomaly)...")
+            transactions = [
+                # --- The Baseline "Noise" ---
+                ('T-11001', None, None, '2025-11-01T17:00:00Z', 1200.00, 'USD', 'ACH_IN', 'Completed', acct_id, 'CC Batch Deposit'),
+                ('T-11002', None, None, '2025-11-02T17:00:00Z', 2100.00, 'USD', 'ACH_IN', 'Completed', acct_id, 'CC Batch Deposit'),
+                ('T-11003', acct_id, None, '2025-11-03T10:00:00Z', -5000.00, 'USD', 'ACH_OUT', 'Completed', '111222333', 'Payment to Penguin Random House'),
+                
+                # --- The Anomaly (after a large IN to fund it) ---
+                ('T-11004', None, None, '2025-11-12T09:00:00Z', 450000.00, 'USD', 'WIRE_IN', 'Completed', acct_id, 'Personal Contribution'),
+                ('T-11005', acct_id, 'CP701', '2025-11-12T11:30:00Z', -450000.00, 'USD', 'WIRE_OUT', 'Completed', 'CH9300762011623852957', 'Art Purchase')
+            ]
+            
+            txn_query = """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "CounterpartyID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "BeneficiaryAccountID", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            
+            for txn in transactions:
+                amount = txn[4]
+                if amount > 0: # Inbound
+                    originating_acct = txn[1]
+                    beneficiary_acct = txn[8]
+                else: # Outbound
+                    originating_acct = txn[1]
+                    beneficiary_acct = txn[8]
+                
+                cursor.execute(txn_query, (txn[0], originating_acct, txn[2], txn[3], txn[4], txn[5], txn[6], txn[7], beneficiary_acct, txn[9]))
+
+            # === 5. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-914P) and Case (CASE-7515)...")
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                # The alert is triggered by the large wire out (T-11005)
+                ('ALERT-914P', cust_id, acct_id, 'T-11005', 'R011', '2025-11-12T11:30:05Z', 'New', 80)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                ('CASE-7515', 'ALERT-914P', 'A002', 'New', '2025-11-12')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'Unusually High Transfer' scenario.")
+            print("Customer 'The Corner Bookstore (C33001)' and Alert 'ALERT-914P' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\backfill_analysts.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime, timedelta
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+# --- Data to fill in ---
+# (AnalystID, BranchID_to_Assign, LastLogin)
+analyst_data = [
+    ('A001', 'B001', datetime.now() - timedelta(hours=1)), # Jane Doe at NYC Branch, logged in 1 hr ago
+    ('A002', 'B002', datetime.now() - timedelta(minutes=30)), # John Smith at London, logged in 30 min ago
+    ('A003', 'B001', datetime.now() - timedelta(seconds=5))  # System Bot at NYC, always active
+]
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def backfill_analyst_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to backfill 'Analyst' table data...")
+            
+            update_query = """
+                UPDATE "Analyst"
+                SET 
+                    "BranchID" = %s,
+                    "LastLogin" = %s,
+                    "AnalystStatus" = 'Active'
+                WHERE "AnalystID" = %s;
+            """
+            
+            for data in analyst_data:
+                # (BranchID, LastLogin, AnalystID)
+                cursor.execute(update_query, (data[1], data[2], data[0]))
+
+            conn.commit()
+            print(f"\nSuccessfully updated {len(analyst_data)} analysts with Branch and LastLogin data.")
+            print("You can now re-run your 'SELECT * FROM \"Analyst\"' query in pgAdmin.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    backfill_analyst_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\backfill_branches.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+# --- Data to fill in ---
+# We will update our 3 existing branches
+branch_data = [
+    (
+        'B001', 'East Coast', '1 Wall Street, New York, NY 10005', 
+        '+1-212-555-1000', 'manager.b001@bank.com', 'Sarah Jenkins'
+    ),
+    (
+        'B002', 'EMEA', '1 Canary Wharf, London, E14 5UA, UK', 
+        '+44-20-7555-2000', 'manager.b002@bank.com', 'David Chen'
+    ),
+    (
+        'B003', 'West Coast', '1 Market Street, San Francisco, CA 94105', 
+        '+1-415-555-3000', 'manager.b003@bank.com', 'Michael Lee'
+    )
+]
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def backfill_branch_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to backfill 'Branch' table data...")
+            
+            update_query = """
+                UPDATE "Branch"
+                SET 
+                    "Region" = %s,
+                    "Address" = %s,
+                    "ContactNumber" = %s,
+                    "Email" = %s,
+                    "ManagerName" = %s,
+                    "BranchStatus" = 'Active'
+                WHERE "BranchID" = %s;
+            """
+            
+            for data in branch_data:
+                # Re-order the tuple to match the query's placeholders
+                # (Region, Address, Contact, Email, Manager, BranchID)
+                cursor.execute(update_query, (data[1], data[2], data[3], data[4], data[5], data[0]))
+
+            conn.commit()
+            print(f"\nSuccessfully updated {len(branch_data)} branches with complete data.")
+            print("You can now re-run your 'SELECT * FROM \"Branch\"' query in pgAdmin.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    backfill_branch_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\backfill_contacts.py
+================================================================================
+
+import psycopg2
+import os
+from faker import Faker
+from dotenv import load_dotenv
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+fake = Faker()
+
+# --- Master List of Scenario Customers ---
+# We'll add contact info for all of these.
+# (CustomerID, FirstName, LastName, EmailDomain)
+customers_to_update = [
+    ('C10101', 'David', 'Chen', 'gmail.com'),
+    ('C18001', 'contact', 'Apex', 'apex-global.com'),
+    ('C19001', 'info', 'DiamondImports', 'diamondimports.com'),
+    ('C22001', 'admin', 'Innovate', 'innovate-sol.com'),
+    ('C25001', 'office', 'CoastalFish', 'coastalfish.com'),
+    ('C29001', 'contact', 'Astra', 'astra-ventures.com'),
+    ('C29002', 'contact', 'Orion', 'orion-holdings.com'),
+    ('C29003', 'contact', 'Phoenix', 'phoenix-group.com'),
+    ('C31001', 'legal', 'Serpentis', 'serpentis-cap.com'),
+    ('C33001', 'orders', 'CornerBookstore', 'cornerbookstore.com'),
+    ('C35001', 'alexey', 'petrov', 'proton.me'),
+    ('C36001', 'info', 'GlobalTrade', 'globaltrade-sol.com'),
+    ('C37001', 'donations', 'ChildrensJoy', 'childrensjoy.org'),
+    ('C40001', 'victor', 'ramirez', 'gov.ven'),
+    ('C40002', 'sofia', 'ramirez', 'gmail.com'),
+    ('C44001', 'scott', 'miller', 'smiller-invest.com'),
+    ('C50001', 'cynthia', 'miller', 'cynthiadesign.com'),
+    ('C55001', 'orders', 'MainStBakery', 'mainstbakery.com'),
+    ('C60001', 'maria', 'gomez', 'gomeznails.com'),
+    ('C70001', 'dispatch', 'Apex', 'apex-logistics.com'),
+    ('C77889', 'm.evans', 'consult', 'gmail.com'), # Already has email, but this will add phone
+    ('C80001', 'r.chen', 'holdings', 'chen-holdings.sg'), # Already has email
+    ('C88001', 'info', 'BellasBistro', 'bellasbistro.com'),
+    ('C90123', 'k.lee', 'student', 'nyu.edu') # Already has email
+]
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def backfill_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to backfill missing contact info...")
+            
+            insert_query = """
+                INSERT INTO "CustomerContact" ("CustomerID", "ContactType", "ContactValue") 
+                VALUES (%s, %s, %s)
+                ON CONFLICT DO NOTHING;
+            """
+            
+            count = 0
+            for cust_id, first, last, domain in customers_to_update:
+                # 1. Generate Email
+                email = f"{first.lower()}.{last.lower()}@{domain}"
+                
+                # 2. Generate Phone
+                phone = fake.phone_number()
+                
+                # 3. Insert Email
+                cursor.execute(insert_query, (cust_id, 'Email', email))
+                
+                # 4. Insert Phone
+                cursor.execute(insert_query, (cust_id, 'Phone', phone))
+                count += 1
+            
+            conn.commit()
+            print(f"\nSuccessfully backfilled contact info for {count} customers.")
+            print("You can now re-run your 'Customer 360' queries in pgAdmin to see the new data.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    backfill_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\backfill_governance_tables.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+# --- 1. The "Dictionary" for our Entity Registry ---
+entity_registry_data = [
+    ('ENT-001', 'Customer', 'Core customer PII', 'Customer', 'High (PII)'),
+    ('ENT-002', 'CustomerAddress', 'Customer physical addresses', 'Customer', 'High (PII)'),
+    ('ENT-003', 'CustomerContact', 'Customer contact info (email/phone)', 'Customer', 'High (PII)'),
+    ('ENT-004', 'Account', 'Financial product accounts', 'Accounts', 'High (Financial)'),
+    ('ENT-005', 'Nominee', 'Account beneficiary data', 'Accounts', 'Medium'),
+    ('ENT-006', 'Transaction', 'Money movement ledger', 'Transactions', 'High (Financial)'),
+    ('ENT-007', 'Counterparty', 'External transaction counterparties', 'Transactions', 'Medium'),
+    ('ENT-008', 'Alert', 'System-generated AML alerts', 'Risk', 'Medium'),
+    ('ENT-009', 'AlertRule', 'Rules that trigger alerts', 'Risk', 'Low'),
+    ('ENT-010', 'Case', 'AML investigation cases', 'Risk', 'High (Investigation)'),
+    ('ENT-011', 'CaseActivity', 'Analyst notes and logs for a case', 'Risk', 'High (Investigation)'),
+    ('ENT-012', 'ScreeningResult', 'PEP/Sanction/Adverse Media logs', 'Risk', 'High (Risk)'),
+    ('ENT-013', 'RiskAssessment', 'Historical customer risk scores', 'Risk', 'High (Risk)'),
+    ('ENT-014', 'Analyst', 'Bank employee data', 'Internal', 'Medium'),
+    ('ENT-015', 'Branch', 'Bank branch data', 'Internal', 'Low'),
+    ('ENT-016', 'EntityRegistry', 'This metadata table', 'Governance', 'Low'),
+    ('ENT-017', 'AuditTrail', 'This audit log table', 'Governance', 'High (Audit)')
+]
+
+# --- 2. The "Fake" Audit Logs We Will Create ---
+# (CaseID, AnalystID, Timestamp, Action, Comment, IP)
+audit_log_data = [
+    # For CASE-7525 (Uncooperative Customer)
+    ('CASE-7525', 'A002', '2025-11-05 14:00:00', 'Update Case', 'Analyst added note: Sent RFI', '10.1.5.22'),
+    ('CASE-7525', 'A002', '2025-11-12 10:00:00', 'Update Case', 'Analyst added note: Customer non-responsive', '10.1.5.22'),
+    
+    # For CASE-7524 (Crypto Mixer)
+    ('CASE-7524', 'A003', '2025-11-13 10:00:10', 'Update Case', 'System Bot added note: Traced to mixer', '127.0.0.1'),
+    
+    # For CASE-7527 (PEP Transaction)
+    ('CASE-7527', 'A003', '2025-11-12 09:00:10', 'Update Case', 'System Bot added note: PEP Flagged', '127.0.0.1')
+]
+
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def backfill_governance_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to backfill 'EntityRegistry' and 'AuditTrail'...")
+
+            # === 1. POPULATE THE ENTITY REGISTRY ===
+            print(f"Populating 'EntityRegistry' with {len(entity_registry_data)} entries...")
+            
+            registry_query = """
+                INSERT INTO "EntityRegistry" 
+                ("EntityID", "EntityName", "Description", "DataDomain", "SensitivityLevel") 
+                VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT ("EntityID") DO NOTHING;
+            """
+            for entity in entity_registry_data:
+                cursor.execute(registry_query, entity)
+
+            # === 2. POPULATE THE AUDIT TRAIL ===
+            print(f"Populating 'AuditTrail' with {len(audit_log_data)} simulated log entries...")
+            
+            # We need the EntityID for the "Case" table, which we just inserted
+            case_entity_id = 'ENT-010'
+            
+            audit_query = """
+                INSERT INTO "AuditTrail"
+                ("AnalystID", "EntityID", "ActionType", "ActionTimestamp", "Comments", "IPAddress")
+                VALUES (%s, %s, %s, %s, %s, %s);
+            """
+            
+            for log in audit_log_data:
+                # (AnalystID, EntityID, ActionType, Timestamp, Comment, IP)
+                cursor.execute(audit_query, (log[1], case_entity_id, log[3], log[2], log[4], log[5]))
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully populated 'EntityRegistry' and 'AuditTrail'.")
+            print("The database is now fully consistent and looks like a live system.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    backfill_governance_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\backfill_risk_assessments.py
+================================================================================
+
+import psycopg2
+import os
+import random
+from dotenv import load_dotenv
+from datetime import date, timedelta
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def backfill_risk_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to backfill 'RiskAssessment' history...")
+            
+            # 1. Get all our key scenario customers
+            # We select customers we've created (not the 'C-RAND' ones)
+            cursor.execute("""
+                SELECT "CustomerID", "KYCRating", "KYCScore", "LastKYCDate" 
+                FROM "Customer" 
+                WHERE "CustomerID" LIKE 'C%' AND "CustomerID" NOT LIKE 'C-RAND%';
+            """)
+            customers = cursor.fetchall()
+            
+            if not customers:
+                print("No scenario customers found. Run the other data scripts first.")
+                return
+
+            print(f"Found {len(customers)} scenario customers. Generating risk history...")
+            
+            insert_query = """
+                INSERT INTO "RiskAssessment" 
+                ("CustomerID", "AssessmentDate", "OverallRiskScore", "RiskCategory", "RiskFactors") 
+                VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT DO NOTHING;
+            """
+            
+            assessment_count = 0
+            for cust_id, current_rating, current_score, last_kyc_date in customers:
+                
+                # 2. Add the CURRENT assessment (from the Customer table)
+                if last_kyc_date and current_score and current_rating:
+                    cursor.execute(insert_query, 
+                        (cust_id, last_kyc_date, current_score, current_rating, 'Periodic KYC Review')
+                    )
+                    assessment_count += 1
+                
+                # 3. Add a FAKE HISTORICAL assessment
+                if last_kyc_date:
+                    # Create a fake past assessment from 1-2 years before the last one
+                    past_date = last_kyc_date - timedelta(days=random.randint(365, 730))
+                    
+                    # Make the past risk slightly different
+                    past_rating = random.choice(['Low', 'Medium', 'High'])
+                    past_score = random.randint(100, 900)
+                    
+                    # For our "Severe" PEP, make his past 'High'
+                    if current_rating == 'Severe':
+                        past_rating = 'High'
+                        past_score = 850
+                    
+                    cursor.execute(insert_query, 
+                        (cust_id, past_date, past_score, past_rating, 'Initial Onboarding Review')
+                    )
+                    assessment_count += 1
+
+            conn.commit()
+            print(f"\nSuccessfully inserted {assessment_count} historical risk assessments.")
+            print("You can now query the 'RiskAssessment' table in pgAdmin.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    backfill_risk_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\backfill_screening.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import date
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def backfill_screening_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to backfill 'ScreeningResult' table...")
+            
+            # === 1. INSERT OUR CRITICAL "POSITIVE MATCH" SCENARIOS ===
+            
+            # --- A. The PEP Customer (Victor Ramirez) ---
+            # This was in 'add_pep_scenario.py', but we run it again
+            # with ON CONFLICT to be 100% sure it exists.
+            print("Inserting/Verifying PEP record for C40001...")
+            cursor.execute(
+                """INSERT INTO "ScreeningResult" 
+                   ("CustomerID", "ScreeningType", "ScreeningDate", "Result", "MatchDetails") 
+                   VALUES (%s, %s, %s, %s, %s)
+                   ON CONFLICT DO NOTHING;""",
+                ('C40001', 'PEP', '2025-08-01', 'Positive Match', 'Victor Ramirez, Ambassador, Government of Venezuela')
+            )
+            
+            # --- B. The NEW "Sanctioned Customer" (Elena Petrova) ---
+            # We will create this customer from scratch to add this scenario
+            print("Creating and inserting 'Sanctioned Customer' Elena Petrova (C44444)...")
+            cust_id_sanctioned = 'C44444'
+            
+            # 1. Create the Customer
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "DOB", "Nationality", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id_sanctioned, 'Ms.', 'Elena', 'Petrova', '1992-02-10', 'RUS', 'Import/Export', 250000.00, 'Business Revenue', 1000, 'Severe', 'Sanctioned', '2025-05-01')
+            )
+            # 2. Create her Account
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                ('A44444', cust_id_sanctioned, 'Checking', '2025-05-01', 12000.00, 'Active', 'B001')
+            )
+            # 3. Create the "Positive Match" Screening Result
+            cursor.execute(
+                """INSERT INTO "ScreeningResult" 
+                   ("CustomerID", "ScreeningType", "ScreeningDate", "Result", "MatchDetails") 
+                   VALUES (%s, %s, %s, %s, %s)
+                   ON CONFLICT DO NOTHING;""",
+                (cust_id_sanctioned, 'Sanction', '2025-05-01', 'Positive Match', 'Matched OFAC List: ELENA PETROVA, DOB 1992-02-10, for sanctions evasion.')
+            )
+
+            # === 2. BACKFILL "CLEAR" RECORDS FOR EVERYONE ELSE ===
+            
+            print("Backfilling 'Clear' screening records for all other customers...")
+            
+            # Get all customers who DO NOT have a screening result yet
+            cursor.execute("""
+                SELECT "CustomerID", "LastKYCDate" FROM "Customer"
+                WHERE "CustomerID" NOT IN (
+                    SELECT DISTINCT "CustomerID" FROM "ScreeningResult"
+                );
+            """)
+            
+            customers_to_clear = cursor.fetchall()
+            
+            if not customers_to_clear:
+                print("No customers needed clearing.")
+            else:
+                print(f"Found {len(customers_to_clear)} customers to backfill...")
+
+            insert_query = """
+                INSERT INTO "ScreeningResult" 
+                ("CustomerID", "ScreeningType", "ScreeningDate", "Result", "MatchDetails") 
+                VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT DO NOTHING;
+            """
+            
+            for cust_id, last_kyc_date in customers_to_clear:
+                # Use their last KYC date, or today if it's missing
+                screening_date = last_kyc_date if last_kyc_date else date.today()
+                
+                # Add a "Clear" for Sanctions
+                cursor.execute(insert_query, (cust_id, 'Sanction', screening_date, 'Clear', None))
+                # Add a "Clear" for PEP
+                cursor.execute(insert_query, (cust_id, 'PEP', screening_date, 'Clear', None))
+
+            conn.commit()
+            print(f"\nSuccessfully backfilled screening records.")
+            print("All customers now have screening results, including the new 'Sanctioned' customer.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    backfill_screening_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\high_risk_jud.py
+================================================================================
+
+import psycopg2
+import os
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_scenario_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to insert 'High-Risk Jurisdiction' scenario...")
+
+            # === 1. DOMAIN DATA (Ensuring Dependencies Exist) ===
+            # We use ON CONFLICT DO NOTHING to avoid errors if this data
+            # was already inserted by another script.
+            print("Inserting/Verifying Domain Data (Branch, Analyst, Rule)...")
+            cursor.execute(
+                """INSERT INTO "Branch" ("BranchID", "BranchName", "Country") VALUES (%s, %s, %s) ON CONFLICT ("BranchID") DO NOTHING;""",
+                ('B001', 'Main Branch (NYC)', 'USA')
+            )
+            cursor.execute(
+                """INSERT INTO "Analyst" ("AnalystID", "Name", "Email", "Role") VALUES (%s, %s, %s, %s) ON CONFLICT ("AnalystID") DO NOTHING;""",
+                ('A001', 'Jane Doe', 'jane.doe@bank.com', 'Senior Analyst')
+            )
+            cursor.execute(
+                """INSERT INTO "AlertRule" ("RuleID", "RuleName", "Description", "Severity") VALUES (%s, %s, %s, %s) ON CONFLICT ("RuleID") DO NOTHING;""",
+                ('R003', 'High-Risk Jurisdiction Tx', 'Transaction to/from a high-risk country', 'High')
+            )
+
+            # === 2. SCENARIO DATA (The "Villains") ===
+            print("Inserting Counterparties...")
+            counterparties = [
+                ('CP101', 'Caracas Consulting Group S.A.', 'VE-90-2100-0081-81-0001234567', 'Banco de Venezuela', 'VEN'),
+                ('CP102', 'Pyongyang Imports', 'KP-11-2100-0000-00-1111111', 'Foreign Trade Bank of the DPRK', 'PRK')
+            ]
+            cp_query = """INSERT INTO "Counterparty" ("CounterpartyID", "Name", "AccountNumber", "BankName", "BankCountry") VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CounterpartyID") DO NOTHING;"""
+            for cp in counterparties:
+                cursor.execute(cp_query, cp)
+
+            # === 3. THE "ACTOR" (The Customer) ===
+            print("Inserting Customer Michael Evans (C77889)...")
+            cust_id = 'C77889'
+            acct_id = 'A20001'
+            
+            cursor.execute(
+                """INSERT INTO "Customer" ("CustomerID", "Title", "FirstName", "LastName", "DOB", "Nationality", "IDNumber", "IDType", "Occupation", "AnnualIncome", "SourceOfFund", "KYCScore", "KYCRating", "KYCStatus", "LastKYCDate") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("CustomerID") DO NOTHING;""",
+                (cust_id, 'Mr.', 'Michael', 'Evans', '1978-11-05', 'USA', 'D78123901', 'Passport', 'Independent Consultant', 110000.00, 'Consulting Fees', 620, 'Medium', 'Clear', '2025-05-15')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerAddress" ("CustomerID", "AddressType", "Address", "City", "Country") 
+                   VALUES (%s, %s, %s, %s, %s);""",
+                (cust_id, 'Primary', '888 Biscayne Blvd', 'Miami', 'USA')
+            )
+            
+            cursor.execute(
+                """INSERT INTO "CustomerContact" ("CustomerID", "ContactType", "ContactValue") 
+                   VALUES (%s, %s, %s);""",
+                (cust_id, 'Email', 'm.evans.consult@gmail.com')
+            )
+
+            print("Inserting Account (A20001)...")
+            cursor.execute(
+                """INSERT INTO "Account" ("AccountID", "CustomerID", "AccountType", "RelationshipStartDate", "AccountBalance", "Currency", "AccountStatus", "BranchID") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AccountID") DO NOTHING;""",
+                (acct_id, cust_id, 'Checking', '2025-05-15', 3100.00, 'USD', 'Active', 'B001')
+            )
+
+            # === 4. THE "EVIDENCE" (The Transactions) ===
+            print("Inserting Transactions...")
+            transactions = [
+                ('T-10001', acct_id, None, '2025-11-01T14:30:00Z', 1200.00, 'USD', 'WIRE_OUT', 'Completed', 'GB29NWBK60161331926819', 'Payment for services'),
+                ('T-10002', acct_id, 'CP101', '2025-11-09T09:15:00Z', 14500.00, 'USD', 'WIRE_OUT', 'Completed', 'VE-90-2100-0081-81-0001234567', 'Consulting fee split'),
+                ('T-10003', acct_id, 'CP102', '2025-11-10T11:05:00Z', 19900.00, 'USD', 'WIRE_OUT', 'Completed', 'KP-11-2100-0000-00-1111111', 'Import/Export services')
+            ]
+            txn_query = """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "CounterpartyID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "BeneficiaryAccountID", "Narrative") 
+                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;"""
+            for txn in transactions:
+                cursor.execute(txn_query, txn)
+
+            # === 5. THE "ALERT" (The Trigger) ===
+            print("Inserting Alert (ALERT-905F) and Case (CASE-7506)...")
+            cursor.execute(
+                """INSERT INTO "Alert" ("AlertID", "CustomerID", "AccountID", "TransactionID", "RuleID", "AlertTimestamp", "AlertStatus", "RiskScore") 
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("AlertID") DO NOTHING;""",
+                ('ALERT-905F', cust_id, acct_id, 'T-10003', 'R003', '2025-11-10T11:05:10Z', 'New', 95)
+            )
+            
+            cursor.execute(
+                """INSERT INTO "Case" ("CaseID", "AlertID", "AnalystID", "CaseStatus", "CreationDate") 
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT ("CaseID") DO NOTHING;""",
+                ('CASE-7506', 'ALERT-905F', 'A001', 'New', '2025-11-10')
+            )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully inserted 'High-Risk Jurisdiction' scenario.")
+            print("Customer 'Michael Evans (C77889)' and Alert 'ALERT-905F' are now in the database.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_scenario_data()
+
+================================================================================
+📄 File: C:\WorkSpace\aml_copilot_prototype\data_setup\noise.py
+================================================================================
+
+import psycopg2
+import os
+import random
+from faker import Faker
+from dotenv import load_dotenv
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+DB_HOST = os.getenv("DB_HOST")
+DB_NAME = os.getenv("DB_NAME")
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+
+fake = Faker()
+
+def get_connection():
+    """Establishes a connection to the PostgreSQL database."""
+    return psycopg2.connect(
+        host=DB_HOST,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+
+def insert_noise_data():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            print("Connecting to database to add legitimate 'noise' transactions...")
+            # === 3. Michael Evans (C77889, A20001) - Consultant ===
+            # His "noise" establishes a baseline before his high-risk wires.
+            print("Adding legit transactions for Michael Evans...")
+            acct_id_3 = 'A20001'
+            noise_txns_3 = [
+                {'type': 'WIRE_IN', 'amount': 7500.00, 'narrative': 'Consulting Fee - ABC Corp'},
+                {'type': 'ACH_OUT', 'amount': -2000.00, 'narrative': 'Rent - Miami Towers'},
+                {'type': 'DEBIT_CARD', 'amount': -400.00, 'narrative': 'American Airlines'},
+                {'type': 'WIRE_IN', 'amount': 8200.00, 'narrative': 'Consulting Fee - XYZ Inc'}
+            ]
+            for txn in noise_txns_3:
+                cursor.execute(
+                    """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "Narrative") 
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;""",
+                    (f"T-NOISE-M-{random.randint(100, 999)}", acct_id_3, fake.date_time_between(start_date="-6m", end_date="-1w"), txn['amount'], 'USD', txn['type'], 'Completed', txn['narrative'])
+                )
+                
+            # === 4. Richard Chen (C80001, A30001) - Private Investor ===
+            # His "noise" should be other large, but *legitimate*, investment moves.
+            print("Adding legit transactions for Richard Chen...")
+            acct_id_4 = 'A30001'
+            noise_txns_4 = [
+                {'type': 'WIRE_IN', 'amount': 750000.00, 'narrative': 'Capital Call Return - KKR Fund'},
+                {'type': 'WIRE_OUT', 'amount': -300000.00, 'narrative': 'Payment to "JPMorgan Securities"'},
+                {'type': 'WIRE_OUT', 'amount': -25000.00, 'narrative': 'Tax Payment - IRS'},
+                {'type': 'WIRE_IN', 'amount': 50000.00, 'narrative': 'Dividend - AAPL'}
+            ]
+            for txn in noise_txns_4:
+                cursor.execute(
+                    """INSERT INTO "Transaction" ("TransactionID", "OriginatingAccountID", "Timestamp", "Amount", "Currency", "TransactionType", "Status", "Narrative") 
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT ("TransactionID") DO NOTHING;""",
+                    (f"T-NOISE-R-{random.randint(100, 999)}", acct_id_4, fake.date_time_between(start_date="-6m", end_date="-1w"), txn['amount'], 'USD', txn['type'], 'Completed', txn['narrative'])
+                )
+
+            # --- Commit all changes ---
+            conn.commit()
+            print("\nSuccessfully added legitimate 'noise' transactions for 4 key customers.")
+            print("The database now has a more realistic transaction history.")
+
+    except psycopg2.Error as e:
+        print(f"An error occurred: {e}")
+        print("Transaction rolled back.")
+        conn.rollback()
+    finally:
+        if conn:
+            conn.close()
+
+if __name__ == "__main__":
+    insert_noise_data()
+

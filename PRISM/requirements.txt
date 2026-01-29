@@ -1,0 +1,18 @@
+# API Server
+fastapi
+uvicorn[standard]
+psycopg2-binary
+
+# Data Setup
+faker
+
+# LangChain Agent
+langchain
+langchain-google-genai
+langchain-community
+
+# Utilities
+python-dotenv
+requests
+
+asyncpg

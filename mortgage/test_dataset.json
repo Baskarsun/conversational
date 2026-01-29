@@ -1,0 +1,30 @@
+[
+  {
+    "question": "What is the minimum deposit I need for a first time buyer mortgage?",
+    "ground_truth": "The minimum deposit required for a first-time buyer is 5% of the property price. This means you can apply for a 95% LTV mortgage."
+  },
+  {
+    "question": "How does the Helping Hand scheme work?",
+    "ground_truth": "The Helping Hand scheme allows eligible first-time buyers to borrow up to 6 times their income (up to 95% LTV). It requires a 5 or 10-year fixed rate product. It is not available for self-employed applicants or shared ownership schemes."
+  },
+  {
+    "question": "Does getting a Decision in Principle affect my credit score?",
+    "ground_truth": "No, getting a Decision in Principle (DiP) uses a soft credit check, so it will not affect your credit score. It is valid for up to 90 days."
+  },
+  {
+    "question": "Can I overpay on my fixed rate mortgage without a penalty?",
+    "ground_truth": "Yes, you can usually overpay up to 10% of your original loan amount per year on a fixed-rate mortgage without paying an Early Repayment Charge (ERC)."
+  },
+  {
+    "question": "What happens if I want to move house but keep my current mortgage rate?",
+    "ground_truth": "You can 'port' your mortgage, which means moving your current deal to a new property. You will need to reapply and meet lending criteria. If there is a gap between selling and buying, you generally have 180 days to complete the new purchase to keep your rate."
+  },
+  {
+    "question": "How early can I switch my mortgage deal if my fixed rate is ending?",
+    "ground_truth": "You can apply to switch your mortgage deal up to 4 months before your current deal ends without incurring an Early Repayment Charge."
+  },
+  {
+    "question": "I am self-employed. Can I get a Helping Hand mortgage?",
+    "ground_truth": "No, the Helping Hand scheme is not available if you or any joint applicant are self-employed. It is only for employed first-time buyers."
+  }
+]

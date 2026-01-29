@@ -1,0 +1,128 @@
+specializations = [
+    {
+        "specialization": "Card Fraud",
+        "sub_levels": [
+            {"sub_level": "Unauthorized overseas credit card charges", "description": "Credit card transactions made overseas without authorization."},
+            {"sub_level": "ATM skimming fraud", "description": "Fraudulent capture of card data via ATM skimming devices."},
+            {"sub_level": "Fake merchant website collecting card data", "description": "Fraudulent websites designed to capture card details."},
+            {"sub_level": "Sudden spike in online purchases inconsistent with profile", "description": "Unusual purchasing activity in online transactions."},
+            {"sub_level": "Card cloning at POS terminals", "description": "Cloning of card data through point-of-sale terminals."},
+            {"sub_level": "Multiple declined transactions followed by approval", "description": "Multiple declines on card transactions, followed by one approved transaction."},
+            {"sub_level": "Card used in two countries within minutes", "description": "Card used for transactions in two different countries within a short time span."},
+            {"sub_level": "Large purchase at unusual merchant", "description": "A large, atypical purchase made at an unusual or risky merchant."},
+            {"sub_level": "Card used after being reported stolen", "description": "Use of a card after it has been reported as stolen."},
+            {"sub_level": "Merchant refund scam", "description": "Fraudulent refund schemes between merchants and customers."},
+            {"sub_level": "Collusion between merchant and fraudster", "description": "Merchant colluding with a fraudster to facilitate fraudulent transactions."},
+            {"sub_level": "Card testing with small transactions", "description": "Small test transactions made on stolen cards to verify if they work."},
+            {"sub_level": "Card used for luxury goods by low-income customer", "description": "Use of a card to purchase high-end items by individuals with low income."},
+            {"sub_level": "Multiple cards linked to same address", "description": "Multiple credit cards linked to the same address but used by different individuals."},
+            {"sub_level": "Card used at high-risk online gambling site", "description": "Use of a card to place bets or make transactions at high-risk gambling sites."},
+            {"sub_level": "Card used for repeated fuel purchases", "description": "Frequent fuel purchases with a credit card, indicating potential fraud."},
+            {"sub_level": "Card used for airline tickets to conflict zones", "description": "Use of a card to buy airline tickets to areas with known conflict."},
+            {"sub_level": "Card used for electronics resale", "description": "Use of a card to purchase electronics for resale on the black market."},
+            {"sub_level": "Card used for crypto exchange deposits", "description": "Use of a card to make deposits into a cryptocurrency exchange."},
+            {"sub_level": "Card used for repeated ATM withdrawals at night", "description": "Frequent ATM withdrawals during unusual hours, such as late at night."}
+        ]
+    },
+    {
+        "specialization": "Cyber Fraud",
+        "sub_levels": [
+            {"sub_level": "Phishing email requesting login credentials", "description": "Phishing emails attempting to steal login credentials."},
+            {"sub_level": "Phishing SMS leading to credential theft", "description": "Fraudulent SMS messages used to steal credentials."},
+            {"sub_level": "Business Email Compromise (BEC)", "description": "Cyber fraud where email accounts of employees are compromised to facilitate fraud."},
+            {"sub_level": "Fake investment website", "description": "A fraudulent website designed to steal money under the guise of investment opportunities."},
+            {"sub_level": "Malware stealing banking credentials", "description": "Malicious software that captures banking login details."},
+            {"sub_level": "Ransomware demanding payment in crypto", "description": "Ransomware attacks demanding payment in cryptocurrency."},
+            {"sub_level": "Fake mobile banking app", "description": "Fraudulent apps designed to resemble genuine mobile banking apps."},
+            {"sub_level": "Account takeover via credential stuffing", "description": "Using stolen credentials to access and control accounts."},
+            {"sub_level": "Fraudulent online marketplace listing", "description": "Fake product listings on online marketplaces designed to scam buyers."},
+            {"sub_level": "Social engineering via fake tech support", "description": "Impersonating tech support to deceive individuals into sharing sensitive information."},
+            {"sub_level": "SIM swap fraud", "description": "Fraudulent swapping of a victim's SIM card to gain access to personal data."},
+            {"sub_level": "Fake social media giveaway", "description": "Scams involving fake giveaways on social media platforms."},
+            {"sub_level": "Fraudulent crowdfunding campaign", "description": "Fake crowdfunding campaigns designed to deceive donors."},
+            {"sub_level": "Fake job recruitment scam", "description": "Fraudulent job offers designed to steal personal information."},
+            {"sub_level": "Online dating scam", "description": "Fraudulent activities carried out via online dating platforms."},
+            {"sub_level": "Fake e-commerce refund scam", "description": "Scams where fake refund claims are processed to steal money."},
+            {"sub_level": "Fraudulent subscription service", "description": "Fake subscription services designed to charge victims without delivering services."},
+            {"sub_level": "Deepfake video scam", "description": "Fraudulent videos created using deepfake technology to deceive victims."},
+            {"sub_level": "Fake government tax portal", "description": "Fraudulent websites impersonating tax portals to steal financial data."},
+            {"sub_level": "Fraudulent digital wallet top-up", "description": "Scams where digital wallets are topped up with stolen funds."}
+        ]
+    },
+    {
+        "specialization": "Internal Fraud",
+        "sub_levels": [
+            {"sub_level": "Employee expense manipulation", "description": "Employees manipulating or inflating their expense reports for personal gain."},
+            {"sub_level": "Payroll fraud (ghost employees)", "description": "Creating fake employee records to divert payroll funds."},
+            {"sub_level": "Insider collusion with external fraudster", "description": "Internal employees collaborating with external fraudsters to carry out fraud."},
+            {"sub_level": "Misuse of company credit card", "description": "Improper use of company-issued credit cards for personal expenses."},
+            {"sub_level": "Manipulation of financial statements", "description": "Fraudulent alteration of company financial statements to mislead stakeholders."},
+            {"sub_level": "Procurement fraud with inflated invoices", "description": "Manipulation of procurement processes with inflated invoices for personal profit."},
+            {"sub_level": "Kickbacks from suppliers", "description": "Employees receiving kickbacks from suppliers in exchange for business favors."},
+            {"sub_level": "Unauthorized bonus payments", "description": "Approval of unauthorized bonuses for employees or self."},
+            {"sub_level": "Theft of petty cash", "description": "Employees stealing small amounts of cash from the petty cash fund."},
+            {"sub_level": "Insider trading using confidential info", "description": "Using confidential company information for trading on the stock market."},
+            {"sub_level": "Unauthorized loan approvals", "description": "Approving loans or credit applications without proper authorization."},
+            {"sub_level": "Collusion in mortgage fraud", "description": "Internal employees involved in approving fraudulent mortgage applications."},
+            {"sub_level": "Manipulation of customer accounts", "description": "Fraudulent manipulation of customer accounts for financial gain."},
+            {"sub_level": "Unauthorized fee waivers", "description": "Forgiving fees or penalties without proper authorization."},
+            {"sub_level": "Theft of customer data", "description": "Stealing customer data for identity theft or sale."},
+            {"sub_level": "Insider leaking KYC documents", "description": "Leaking Know Your Customer (KYC) documents to unauthorized parties."},
+            {"sub_level": "Collusion with money launderers", "description": "Employees helping money launderers to facilitate illegal financial transactions."},
+            {"sub_level": "Unauthorized system access", "description": "Gaining unauthorized access to company systems and data."},
+            {"sub_level": "Fraudulent overtime claims", "description": "Submitting false overtime claims for additional payments."},
+            {"sub_level": "Insider creating fake accounts", "description": "Employees creating fake customer accounts to commit fraud."}
+        ]
+    },
+    {
+        "specialization": "Scams",
+        "sub_levels": [
+            {"sub_level": "Romance scam leading to wire transfers", "description": "Deceptive romantic relationships used to trick victims into wire transfers."},
+            {"sub_level": "Lottery scam email", "description": "Fake lottery win notifications used to steal money or personal data."},
+            {"sub_level": "Fake charity requesting donations", "description": "Fraudulent charity appeals to steal donations."},
+            {"sub_level": "Advance-fee scam", "description": "Scams where victims are asked to pay upfront fees for services that are never delivered."},
+            {"sub_level": "Ponzi scheme disguised as investment", "description": "Fraudulent investment schemes promising high returns, often with no real investment."},
+            {"sub_level": "Fake inheritance scam", "description": "Scams involving fake inheritance claims to steal money."},
+            {"sub_level": "Fake government grant scam", "description": "Scams promising fake government grants to individuals or businesses."},
+            {"sub_level": "Fake medical cure scam", "description": "Fraudulent claims about medical cures to steal money from victims."},
+            {"sub_level": "Fake crypto investment scam", "description": "Fake cryptocurrency investments designed to steal funds."},
+            {"sub_level": "Fake housing rental scam", "description": "Scams where fake housing rentals are offered to steal deposits."},
+            {"sub_level": "Fake ticketing website", "description": "Fraudulent websites selling fake event tickets."},
+            {"sub_level": "Fake travel agency scam", "description": "Scams involving fake travel agencies offering non-existent travel services."},
+            {"sub_level": "Fake debt relief scam", "description": "Fraudulent companies promising debt relief services for a fee."},
+            {"sub_level": "Fake student loan forgiveness scam", "description": "Scams promising student loan forgiveness for a fee."},
+            {"sub_level": "Fake utility bill scam", "description": "Scams involving fake utility bills demanding payment."},
+            {"sub_level": "Fake online marketplace scam", "description": "Fraudulent online marketplaces designed to steal money from buyers."},
+            {"sub_level": "Fake delivery company scam", "description": "Scams where fake delivery companies ask for payments for undelivered goods."},
+            {"sub_level": "Fake insurance policy scam", "description": "Fake insurance policies sold to victims to steal premiums."},
+            {"sub_level": "Fake job offer scam", "description": "Scams involving fake job offers used to steal personal data."},
+            {"sub_level": "Fake scholarship scam", "description": "Fraudulent scholarships offered to steal application fees."}
+        ]
+    },
+    {
+        "specialization": "Synthetic Identity Fraud",
+        "sub_levels": [
+            {"sub_level": "Loan application with fabricated identity", "description": "Using a fabricated identity to apply for a loan."},
+            {"sub_level": "Account opening with mismatched documents", "description": "Opening accounts with documents that do not match the identity."},
+            {"sub_level": "Multiple accounts created with same SSN", "description": "Multiple bank or credit accounts created using the same Social Security Number (SSN)."},
+            {"sub_level": "Synthetic identity used for credit card fraud", "description": "Using a synthetic identity to commit credit card fraud."},
+            {"sub_level": "Fake driver’s license submitted for KYC", "description": "Using a fake driver’s license for Know Your Customer (KYC) processes."},
+            {"sub_level": "Fake passport used for onboarding", "description": "A fake passport used to open accounts or conduct financial transactions."},
+            {"sub_level": "Synthetic identity linked to multiple loans", "description": "Using a synthetic identity to apply for and obtain multiple loans."},
+            {"sub_level": "Synthetic identity used for mortgage fraud", "description": "Using a synthetic identity to carry out mortgage fraud."},
+            {"sub_level": "Synthetic identity used for insurance fraud", "description": "Using a synthetic identity for committing insurance fraud."},
+            {"sub_level": "Synthetic identity used for telecom fraud", "description": "Using a synthetic identity to commit fraud in the telecommunications industry."},
+            {"sub_level": "Synthetic identity used for utility fraud", "description": "Synthetic identity used to commit utility fraud."},
+            {"sub_level": "Synthetic identity used for tax fraud", "description": "Synthetic identity used to fraudulently file taxes."},
+            {"sub_level": "Synthetic identity used for payroll fraud", "description": "Synthetic identity used to commit payroll fraud."},
+            {"sub_level": "Synthetic identity used for healthcare fraud", "description": "Synthetic identity used to commit healthcare fraud."},
+            {"sub_level": "Synthetic identity used for student loan fraud", "description": "Synthetic identity used to fraudulently obtain student loans."},
+            {"sub_level": "Synthetic identity used for government benefits fraud", "description": "Synthetic identity used to steal government benefits."},
+            {"sub_level": "Synthetic identity used for pension fraud", "description": "Synthetic identity used to commit pension fraud."},
+            {"sub_level": "Synthetic identity used for crypto exchange onboarding", "description": "Synthetic identity used to onboard at cryptocurrency exchanges."},
+            {"sub_level": "Synthetic identity used for prepaid card fraud", "description": "Synthetic identity used to carry out prepaid card fraud."},
+            {"sub_level": "Synthetic identity used for cross-border remittances", "description": "Synthetic identity used for illegal cross-border remittances."}
+        ]
+    }
+
+]
